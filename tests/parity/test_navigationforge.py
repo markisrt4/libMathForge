@@ -60,3 +60,43 @@ def test_angular_motion() -> None:
                                       mf.Vector3(*acceleration))
     assert (actual.w, actual.x, actual.y, actual.z) == pytest.approx(
         (expected.w, expected.x, expected.y, expected.z), abs=1e-12, rel=0)
+
+
+def test_quaternion() -> None:
+    old = Quaternion.from_euler(0.2, -0.3, 3.12)
+    new = mf.Quaternion.from_euler(0.2, -0.3, 3.12)
+    old_end = Quaternion.from_euler(-0.1, 0.4, -3.12)
+    new_end = mf.Quaternion.from_euler(-0.1, 0.4, -3.12)
+    for fraction in (0.0, 0.25, 0.5, 1.0):
+        expected = old.slerp(old_end, fraction)
+        actual = new.slerp(new_end, fraction)
+        assert (actual.w, actual.x, actual.y, actual.z) == pytest.approx(
+            (expected.w, expected.x, expected.y, expected.z), abs=1e-12, rel=0)
+        assert (actual.to_euler().x, actual.to_euler().y, actual.to_euler().z) == pytest.approx(
+            expected.to_euler(), abs=1e-12, rel=0)
+
+
+def test_covariance() -> None:
+    from navigationforge import uncertainty
+
+    values = (4.0, 9.0, 16.0, 1.0, 0.2, -0.3)
+    old = uncertainty.Covariance3(*values)
+    new = mf.Covariance3(*values)
+    expected = old.rotate(Quaternion.from_euler(0.2, -0.3, 0.4))
+    actual = new.rotate(mf.Quaternion.from_euler(0.2, -0.3, 0.4))
+    for field in ("xx", "yy", "zz", "xy", "xz", "yz"):
+        assert getattr(actual, field) == pytest.approx(getattr(expected, field), abs=1e-12, rel=0)
+    expected = uncertainty.propagate_position(old, old, 2.3, old)
+    actual = mf.propagate_position(new, new, 2.3, new)
+    for field in ("xx", "yy", "zz", "xy", "xz", "yz"):
+        assert getattr(actual, field) == pytest.approx(getattr(expected, field), abs=1e-10, rel=0)
+
+
+@pytest.mark.parametrize("lat,lon", [(0.0, 0.0), (math.pi / 2 - 1e-6, math.pi - 1e-6)])
+def test_bounds(lat: float, lon: float) -> None:
+    from navigationforge.geographic_bounds import GeographicBounds
+
+    expected = GeographicBounds.local(geospatial.GeoPoint(lat, lon), 1000)
+    actual = mf.local_bounds(mf.GeodeticPoint(lat, lon), 1000, mf.mean_earth)
+    for field in ("south_rad", "west_rad", "north_rad", "east_rad"):
+        assert getattr(actual, field) == pytest.approx(getattr(expected, field), abs=1e-12, rel=0)
