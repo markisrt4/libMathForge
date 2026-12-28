@@ -12,4 +12,10 @@ cd "$work"
 "$python" -I -c 'import mathforge; print(mathforge.__version__, mathforge.__file__)'
 "$python" -m pip check
 "$python" -m pytest -q "$root/tests/python"
-"$python" -m mypy --strict --config-file "$root/pyproject.toml" --cache-dir "$work/mypy-cache" "$root/python/mathforge" "$root/tests/python"
+# Termux's native mypy parser dependency can fail to load.
+# Preserve strict checking using the standard parser.
+mypy_args=()
+if [[ "${PREFIX:-}" == */com.termux/files/usr ]]; then
+    mypy_args+=(--no-native-parser)
+fi
+"$python" -m mypy --strict "${mypy_args[@]}" --config-file "$root/pyproject.toml" --cache-dir "$work/mypy-cache" "$root/python/mathforge" "$root/tests/python"
