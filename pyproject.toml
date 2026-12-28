@@ -1,0 +1,24 @@
+[build-system]
+requires = ["scikit-build-core>=0.10,<1", "pybind11>=2.13.6,<4"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "mathforge"
+version = "0.1.0"
+description = "Native mathematical infrastructure for the TechForge ecosystem"
+requires-python = ">=3.12"
+license = {text = "MIT"}
+
+[project.optional-dependencies]
+test = ["pytest>=8", "mypy>=1.13"]
+
+[tool.scikit-build]
+wheel.packages = ["python/mathforge"]
+cmake.args = ["-DMATHFORGE_BUILD_PYTHON=ON", "-DBUILD_TESTING=OFF"]
+build.tool-args = ["-j2"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests/python"]
+
+[tool.mypy]
+strict = true

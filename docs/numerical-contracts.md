@@ -1,0 +1,2 @@
+# Numerical contracts
+Preserve NavigationForge scalar-first active quaternions, ZYX Euler rotations and shortest-arc SLERP. Preserve distinct mean Earth (6371008.8 m) and equatorial sphere (6378137 m) models, WGS84 ellipsoidal transforms, explicit longitude wrapping and both geographic interpolation methods. Preserve downstream coordinate ordering through adapters. SI units and double precision are the default. Existing regression tolerances must not be relaxed. Camera and observation policies stay downstream.

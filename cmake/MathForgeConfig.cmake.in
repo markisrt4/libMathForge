@@ -1,0 +1,10 @@
+@PACKAGE_INIT@
+include("${CMAKE_CURRENT_LIST_DIR}/MathForgeTargets.cmake")
+foreach(component IN LISTS MathForge_FIND_COMPONENTS)
+    if(TARGET MathForge::${component})
+        set(MathForge_${component}_FOUND TRUE)
+    else()
+        set(MathForge_${component}_FOUND FALSE)
+    endif()
+endforeach()
+check_required_components(MathForge)
