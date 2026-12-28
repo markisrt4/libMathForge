@@ -1,6 +1,6 @@
 #include "mathforge/geodesy/reference_frames.hpp"
-#include "mathforge/geodesy/earth_model.hpp"
 #include "mathforge/core/constants.hpp"
+#include "mathforge/geodesy/earth_model.hpp"
 #include <cmath>
 #include <stdexcept>
 
@@ -37,8 +37,8 @@ GeodeticPoint ecef_to_geodetic(Vector3 vector) {
             const double slat = std::sin(lat);
             const double h = p * std::cos(lat) + vector.z * slat -
                              wgs84_a_m * std::sqrt(1 - wgs84_e2 * slat * slat);
-            return normalized_geodetic({lat, std::atan2(vector.y, vector.x), h,
-                                        AltitudeReference::Ellipsoid});
+            return normalized_geodetic(
+                {lat, std::atan2(vector.y, vector.x), h, AltitudeReference::Ellipsoid});
         }
         lat = next;
     }

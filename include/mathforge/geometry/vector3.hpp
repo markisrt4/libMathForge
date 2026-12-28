@@ -41,8 +41,7 @@ struct Vector3 {
     }
     /** @brief Right-handed cross product. */
     [[nodiscard]] Vector3 cross(Vector3 other) const noexcept {
-        return {y * other.z - z * other.y, z * other.x - x * other.z,
-                x * other.y - y * other.x};
+        return {y * other.z - z * other.y, z * other.x - x * other.z, x * other.y - y * other.x};
     }
 };
 /** @brief Component-wise linear interpolation. */

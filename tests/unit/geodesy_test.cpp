@@ -1,6 +1,6 @@
-#include "mathforge/geodesy/spherical.hpp"
-#include "mathforge/geodesy/reference_frames.hpp"
 #include "mathforge/core/constants.hpp"
+#include "mathforge/geodesy/reference_frames.hpp"
+#include "mathforge/geodesy/spherical.hpp"
 #include <gtest/gtest.h>
 #include <stdexcept>
 
@@ -49,10 +49,12 @@ TEST(Geodesy, FrameRoundTrip) {
     const Vector3 v{3, 4, 5};
     const auto q = Quaternion::from_euler(0.2, 0.3, 0.4);
     const auto ecef = transform_vector(v, ReferenceFrame::Body, ReferenceFrame::Ecef, origin, &q);
-    const auto back = transform_vector(ecef, ReferenceFrame::Ecef, ReferenceFrame::Body, origin, &q);
+    const auto back =
+        transform_vector(ecef, ReferenceFrame::Ecef, ReferenceFrame::Body, origin, &q);
     EXPECT_NEAR(back.x, v.x, 1e-12);
     EXPECT_NEAR(back.y, v.y, 1e-12);
     EXPECT_NEAR(back.z, v.z, 1e-12);
-    EXPECT_THROW(static_cast<void>(transform_vector(v, ReferenceFrame::Body, ReferenceFrame::Ned,
-                                                   origin)), std::invalid_argument);
+    EXPECT_THROW(
+        static_cast<void>(transform_vector(v, ReferenceFrame::Body, ReferenceFrame::Ned, origin)),
+        std::invalid_argument);
 }

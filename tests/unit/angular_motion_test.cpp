@@ -1,5 +1,5 @@
-#include "mathforge/kinematics/angular_motion.hpp"
 #include "mathforge/core/constants.hpp"
+#include "mathforge/kinematics/angular_motion.hpp"
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>
@@ -22,6 +22,7 @@ TEST(Kinematics, IntervalLimits) {
     EXPECT_DOUBLE_EQ(integrate_orientation({}, {}, 60).w(), 1.0);
     EXPECT_THROW(static_cast<void>(integrate_orientation({}, {}, 60.01)), std::invalid_argument);
     EXPECT_THROW(static_cast<void>(integrate_orientation({}, {}, -1)), std::invalid_argument);
-    EXPECT_THROW(static_cast<void>(integrate_orientation(
-                     {}, {}, std::numeric_limits<double>::quiet_NaN())), std::invalid_argument);
+    EXPECT_THROW(
+        static_cast<void>(integrate_orientation({}, {}, std::numeric_limits<double>::quiet_NaN())),
+        std::invalid_argument);
 }

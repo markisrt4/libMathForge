@@ -4,7 +4,7 @@
 namespace mathforge {
 /** @brief Active unit quaternion, scalar-first WXYZ. */
 class Quaternion {
-public:
+  public:
     /** @brief Normalize components; reject zero or nonfinite norm. */
     Quaternion(double w = 1.0, double x = 0.0, double y = 0.0, double z = 0.0);
     /** @brief Scalar component. */
@@ -27,7 +27,8 @@ public:
     [[nodiscard]] Vector3 rotate(Vector3 vector) const noexcept;
     /** @brief Shortest-arc interpolation, fraction in [0, 1]. */
     [[nodiscard]] Quaternion slerp(const Quaternion& other, double fraction) const;
-private:
+
+  private:
     double w_;
     double x_;
     double y_;

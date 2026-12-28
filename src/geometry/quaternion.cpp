@@ -20,8 +20,8 @@ Quaternion Quaternion::from_euler(double roll_rad, double pitch_rad, double yaw_
     const double cr = std::cos(roll_rad / 2), sr = std::sin(roll_rad / 2);
     const double cp = std::cos(pitch_rad / 2), sp = std::sin(pitch_rad / 2);
     const double cy = std::cos(yaw_rad / 2), sy = std::sin(yaw_rad / 2);
-    return {cr * cp * cy + sr * sp * sy, sr * cp * cy - cr * sp * sy,
-            cr * sp * cy + sr * cp * sy, cr * cp * sy - sr * sp * cy};
+    return {cr * cp * cy + sr * sp * sy, sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy,
+            cr * cp * sy - sr * sp * cy};
 }
 
 Vector3 Quaternion::to_euler() const {
@@ -29,8 +29,7 @@ Vector3 Quaternion::to_euler() const {
     if (std::abs(sine) >= 1 - 1e-12) {
         return {0.0, std::copysign(half_pi, sine), 2 * std::atan2(z_, w_)};
     }
-    return {std::atan2(2 * (w_ * x_ + y_ * z_), 1 - 2 * (x_ * x_ + y_ * y_)),
-            std::asin(sine),
+    return {std::atan2(2 * (w_ * x_ + y_ * z_), 1 - 2 * (x_ * x_ + y_ * y_)), std::asin(sine),
             std::atan2(2 * (w_ * z_ + x_ * y_), 1 - 2 * (y_ * y_ + z_ * z_))};
 }
 
@@ -57,10 +56,8 @@ Quaternion Quaternion::slerp(const Quaternion& other, double fraction) const {
     const double sign = dot < 0.0 ? -1.0 : 1.0;
     dot = std::abs(dot);
     if (dot > 0.9995) {
-        return {w_ + fraction * (sign * other.w_ - w_),
-                x_ + fraction * (sign * other.x_ - x_),
-                y_ + fraction * (sign * other.y_ - y_),
-                z_ + fraction * (sign * other.z_ - z_)};
+        return {w_ + fraction * (sign * other.w_ - w_), x_ + fraction * (sign * other.x_ - x_),
+                y_ + fraction * (sign * other.y_ - y_), z_ + fraction * (sign * other.z_ - z_)};
     }
     const double angle = std::acos(std::min(1.0, dot));
     const double left = std::sin((1 - fraction) * angle) / std::sin(angle);

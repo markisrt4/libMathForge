@@ -1,5 +1,5 @@
-#include "mathforge/geodesy/bounds.hpp"
 #include "mathforge/core/constants.hpp"
+#include "mathforge/geodesy/bounds.hpp"
 #include <gtest/gtest.h>
 #include <stdexcept>
 

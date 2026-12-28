@@ -9,11 +9,11 @@ namespace mathforge {
 [[nodiscard]] double initial_bearing_rad(GeodeticPoint first, GeodeticPoint second);
 /** @brief Great-circle destination, preserving starting altitude and reference. */
 [[nodiscard]] GeodeticPoint destination(GeodeticPoint start, double bearing_rad, double distance_m,
-                                       Sphere sphere);
+                                        Sphere sphere);
 /** @brief Minor-arc interpolation with compatible altitude references. */
 [[nodiscard]] GeodeticPoint interpolate_great_circle(GeodeticPoint first, GeodeticPoint second,
-                                                    double fraction, Sphere sphere);
+                                                     double fraction, Sphere sphere);
 /** @brief Linear latitude and shortest longitude interpolation, fraction in [0, 1]. */
 [[nodiscard]] GeodeticPoint interpolate_geographic_linear(GeodeticPoint first, GeodeticPoint second,
-                                                         double fraction);
+                                                          double fraction);
 } // namespace mathforge

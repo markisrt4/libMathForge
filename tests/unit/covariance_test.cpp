@@ -1,5 +1,5 @@
-#include "mathforge/statistics/uncertainty.hpp"
 #include "mathforge/core/constants.hpp"
+#include "mathforge/statistics/uncertainty.hpp"
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>

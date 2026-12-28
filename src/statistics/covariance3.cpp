@@ -33,7 +33,11 @@ Covariance3 Covariance3::rotate(const Quaternion& rotation) const {
     const auto b = inverse.rotate({0, 1, 0});
     const auto c = inverse.rotate({0, 0, 1});
     const auto dot = [this](Vector3 u, Vector3 v) { return u.dot(apply(v)); };
-    return {std::max(0.0, dot(a, a)), std::max(0.0, dot(b, b)), std::max(0.0, dot(c, c)),
-            dot(a, b), dot(a, c), dot(b, c)};
+    return {std::max(0.0, dot(a, a)),
+            std::max(0.0, dot(b, b)),
+            std::max(0.0, dot(c, c)),
+            dot(a, b),
+            dot(a, c),
+            dot(b, c)};
 }
 } // namespace mathforge

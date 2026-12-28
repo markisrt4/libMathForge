@@ -19,7 +19,7 @@ void validate_fraction(double fraction) {
     }
 }
 GeodeticPoint altitude_between(GeodeticPoint point, GeodeticPoint first, GeodeticPoint second,
-                              double fraction) {
+                               double fraction) {
     if (first.altitude_m && second.altitude_m &&
         first.altitude_reference == second.altitude_reference) {
         point.altitude_m = interpolate_linear(*first.altitude_m, *second.altitude_m, fraction);
@@ -65,7 +65,8 @@ double initial_bearing_rad(GeodeticPoint first, GeodeticPoint second) {
     return wrap_positive(std::atan2(y, x));
 }
 
-GeodeticPoint destination(GeodeticPoint start, double bearing_rad, double distance_m, Sphere sphere) {
+GeodeticPoint destination(GeodeticPoint start, double bearing_rad, double distance_m,
+                          Sphere sphere) {
     validate_sphere(sphere);
     start = normalized_geodetic(start);
     if (!std::isfinite(distance_m) || distance_m < 0.0) {
@@ -74,8 +75,8 @@ GeodeticPoint destination(GeodeticPoint start, double bearing_rad, double distan
     const double bearing = wrap_signed(bearing_rad);
     const double arc = distance_m / sphere.radius_m;
     const double lat = start.latitude_rad;
-    const double value = std::sin(lat) * std::cos(arc) +
-                         std::cos(lat) * std::sin(arc) * std::cos(bearing);
+    const double value =
+        std::sin(lat) * std::cos(arc) + std::cos(lat) * std::sin(arc) * std::cos(bearing);
     start.latitude_rad = std::asin(std::clamp(value, -1.0, 1.0));
     start.longitude_rad += std::atan2(std::sin(bearing) * std::sin(arc) * std::cos(lat),
                                       std::cos(arc) - std::sin(lat) * std::sin(start.latitude_rad));
@@ -83,7 +84,7 @@ GeodeticPoint destination(GeodeticPoint start, double bearing_rad, double distan
 }
 
 GeodeticPoint interpolate_great_circle(GeodeticPoint first, GeodeticPoint second, double fraction,
-                                      Sphere sphere) {
+                                       Sphere sphere) {
     validate_fraction(fraction);
     validate_sphere(sphere);
     first = normalized_geodetic(first);
@@ -95,15 +96,14 @@ GeodeticPoint interpolate_great_circle(GeodeticPoint first, GeodeticPoint second
         return second;
     }
     const double length = distance_m(first, second, sphere);
-    const auto point = length < 1e-8
-                           ? first
-                           : destination(first, initial_bearing_rad(first, second),
-                                         length * fraction, sphere);
+    const auto point = length < 1e-8 ? first
+                                     : destination(first, initial_bearing_rad(first, second),
+                                                   length * fraction, sphere);
     return altitude_between(point, first, second, fraction);
 }
 
 GeodeticPoint interpolate_geographic_linear(GeodeticPoint first, GeodeticPoint second,
-                                           double fraction) {
+                                            double fraction) {
     validate_fraction(fraction);
     first = normalized_geodetic(first);
     second = normalized_geodetic(second);

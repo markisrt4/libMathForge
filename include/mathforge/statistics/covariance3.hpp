@@ -4,7 +4,7 @@
 namespace mathforge {
 /** @brief Symmetric positive semidefinite covariance in a caller-declared frame. */
 class Covariance3 {
-public:
+  public:
     /** @brief Construct and validate the six independent matrix entries. */
     Covariance3(double xx = 0, double yy = 0, double zz = 0, double xy = 0, double xz = 0,
                 double yz = 0);
@@ -24,7 +24,8 @@ public:
     [[nodiscard]] Vector3 apply(Vector3 vector) const noexcept;
     /** @brief Rotate covariance by R C R transpose. */
     [[nodiscard]] Covariance3 rotate(const Quaternion& rotation) const;
-private:
+
+  private:
     double xx_;
     double yy_;
     double zz_;

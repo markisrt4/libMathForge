@@ -1,5 +1,5 @@
-#include "mathforge/geometry/quaternion.hpp"
 #include "mathforge/core/constants.hpp"
+#include "mathforge/geometry/quaternion.hpp"
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>

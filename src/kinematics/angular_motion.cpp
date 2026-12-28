@@ -22,8 +22,8 @@ Quaternion integrate_orientation(Quaternion orientation, Vector3 rate, double dt
         if (magnitude != 0.0) {
             const double half = magnitude * step / 2;
             const double scale = std::sin(half) / magnitude;
-            orientation = orientation.compose(
-                Quaternion(std::cos(half), current.x * scale, current.y * scale, current.z * scale));
+            orientation = orientation.compose(Quaternion(std::cos(half), current.x * scale,
+                                                         current.y * scale, current.z * scale));
         }
     }
     return orientation;

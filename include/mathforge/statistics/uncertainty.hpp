@@ -10,7 +10,7 @@ namespace mathforge {
  * @param acceleration Optional acceleration covariance in m^2/s^4.
  * @return Position covariance in m^2.
  */
-[[nodiscard]] Covariance3 propagate_position(const Covariance3& position, const Covariance3& velocity,
-                                             double dt_s,
+[[nodiscard]] Covariance3 propagate_position(const Covariance3& position,
+                                             const Covariance3& velocity, double dt_s,
                                              std::optional<Covariance3> acceleration = {});
 } // namespace mathforge
