@@ -5,9 +5,13 @@
 namespace mathforge {
 /** @brief Nonwrapping geographic rectangle, inclusive limits in radians. */
 struct GeographicBounds {
+    /** @brief Southern latitude in radians. */
     double south_rad;
+    /** @brief Western longitude in radians. */
     double west_rad;
+    /** @brief Northern latitude in radians. */
     double north_rad;
+    /** @brief Eastern longitude in radians. */
     double east_rad;
 };
 /** @brief Approximate local query bounds clipped at poles and date line. */

@@ -6,16 +6,25 @@
 namespace mathforge {
 /** @brief Cartesian vector with caller-defined consistent units. */
 struct Vector3 {
+    /** @brief X component. */
     double x{};
+    /** @brief Y component. */
     double y{};
+    /** @brief Z component. */
     double z{};
-    /** @brief Check all components for finiteness. */
+    /** @brief Check all components for finiteness.
+     * @return True if all components are finite.
+     */
     [[nodiscard]] bool finite() const noexcept {
         return std::isfinite(x) && std::isfinite(y) && std::isfinite(z);
     }
-    /** @brief Euclidean magnitude. */
+    /** @brief Euclidean magnitude.
+     * @return Vector length.
+     */
     [[nodiscard]] double magnitude() const noexcept { return std::hypot(x, y, z); }
-    /** @brief Unit vector; reject zero or nonfinite magnitude. */
+    /** @brief Unit vector; reject zero or nonfinite magnitude.
+     * @return Normalized vector.
+     */
     [[nodiscard]] Vector3 normalized() const {
         const double n = magnitude();
         if (!finite() || !std::isfinite(n) || n == 0.0) {
@@ -23,23 +32,38 @@ struct Vector3 {
         }
         return {x / n, y / n, z / n};
     }
-    /** @brief Vector addition. */
+    /** @brief Vector addition.
+     * @param other Vector to add.
+     * @return Sum.
+     */
     [[nodiscard]] Vector3 operator+(Vector3 other) const noexcept {
         return {x + other.x, y + other.y, z + other.z};
     }
-    /** @brief Vector subtraction. */
+    /** @brief Vector subtraction.
+     * @param other Vector to subtract.
+     * @return Difference.
+     */
     [[nodiscard]] Vector3 operator-(Vector3 other) const noexcept {
         return {x - other.x, y - other.y, z - other.z};
     }
-    /** @brief Scalar multiplication. */
+    /** @brief Scalar multiplication.
+     * @param scale Scalar multiplier.
+     * @return Scaled vector.
+     */
     [[nodiscard]] Vector3 operator*(double scale) const noexcept {
         return {x * scale, y * scale, z * scale};
     }
-    /** @brief Inner product. */
+    /** @brief Inner product.
+     * @param other Second vector.
+     * @return Dot product.
+     */
     [[nodiscard]] double dot(Vector3 other) const noexcept {
         return x * other.x + y * other.y + z * other.z;
     }
-    /** @brief Right-handed cross product. */
+    /** @brief Right-handed cross product.
+     * @param other Second vector.
+     * @return Cross product.
+     */
     [[nodiscard]] Vector3 cross(Vector3 other) const noexcept {
         return {y * other.z - z * other.y, z * other.x - x * other.z, x * other.y - y * other.x};
     }

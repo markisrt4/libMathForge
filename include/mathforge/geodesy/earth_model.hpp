@@ -3,6 +3,7 @@
 namespace mathforge {
 /** @brief Explicit spherical model, radius in meters. */
 struct Sphere {
+    /** @brief Positive sphere radius in meters. */
     double radius_m;
 };
 /** @brief Mean Earth sphere used by NavigationForge. */
