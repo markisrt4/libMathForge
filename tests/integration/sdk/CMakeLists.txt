@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22)
+project(MathForgeSDKCheck LANGUAGES CXX)
+find_package(MathForge 0.1 CONFIG REQUIRED COMPONENTS Core Geometry Geodesy Kinematics Statistics)
+add_executable(sdk_check main.cpp)
+target_link_libraries(sdk_check PRIVATE MathForge::Core MathForge::Geometry MathForge::Geodesy MathForge::Kinematics MathForge::Statistics)
+enable_testing()
+add_test(NAME relocated_sdk COMMAND sdk_check)
