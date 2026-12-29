@@ -1,7 +1,7 @@
 # libMathForge
 Shared native mathematical infrastructure for the TechForge ecosystem.
 
-Version 0.2.0 is under development. See the [changelog](CHANGELOG.md).
+Current version: 0.2.0. See the [changelog](CHANGELOG.md).
 
 ## Build
 Install CMake 3.22+, a C++20 compiler and GoogleTest for testing. No dependencies are downloaded by CMake.

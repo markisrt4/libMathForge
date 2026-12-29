@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 — Unreleased
+## 0.2.0 - 2026-12-29
 
 - Add spherical Mercator in normalized coordinates and meters, with explicit Web clipping.
 - Add minor-arc proximity, exact spherical-cap envelopes and closed wrapped bounds.
