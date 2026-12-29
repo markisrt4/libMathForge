@@ -7,7 +7,7 @@ import mathforge as mf
 
 
 def test_core() -> None:
-    assert mf.__version__ == "0.1.0"
+    assert mf.__version__ == "0.2.0"
     assert mf.wrap_signed(math.pi) == -math.pi
     assert mf.interpolate_linear(2, 4, 0.5) == 3
     with pytest.raises(ValueError):

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 - 2026-12-29
+
+- Add spherical Mercator in normalized coordinates and meters, with explicit Web clipping.
+- Add minor-arc proximity, exact spherical-cap envelopes and closed wrapped bounds.
+- Add signed IEEE remainder angles alongside the existing half-open convention.
+- Add nearest-rank quantiles and descriptive summaries for finite observations.
+- Expose the additions through existing CMake components and typed Python bindings.
+  Python GeodeticPoint.unwrapped preserves longitude for projection inputs.
+- Preserve 0.1.0 API semantics. Consumers using SameMinorVersion should request 0.2.
+
 ## 0.1.0 - 2026-12-28
 
 Initial source-first release of libMathForge.
