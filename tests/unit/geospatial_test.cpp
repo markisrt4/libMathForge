@@ -26,9 +26,9 @@ TEST(Remainder, SignedTiesAndSeams) {
     EXPECT_EQ(interpolate_remainder(-pi + 0.25, pi - 0.25, 0.5), -pi);
     const double huge = std::numeric_limits<double>::max();
     EXPECT_TRUE(std::isfinite(remainder_delta(-huge, huge)));
-    EXPECT_THROW(remainder_angle(invalid), std::invalid_argument);
-    EXPECT_THROW(interpolate_remainder(0, 1, 1.01), std::invalid_argument);
-    EXPECT_THROW(interpolate_remainder(0, 1, invalid), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(remainder_angle(invalid)), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(interpolate_remainder(0, 1, 1.01)), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(interpolate_remainder(0, 1, invalid)), std::invalid_argument);
 }
 
 TEST(Mercator, AnalyticalScaleAndInverse) {
@@ -63,11 +63,11 @@ TEST(Mercator, ExplicitClippingAndInvalidInputs) {
     EXPECT_EQ(web_mercator({0, -pi}).u, 0);
     EXPECT_LT(normalized_mercator({1.5, 0}).v, 0);
     EXPECT_EQ(inverse_mercator_ordinate(-1000), -half_pi);
-    EXPECT_THROW(mercator_ordinate(half_pi), std::invalid_argument);
-    EXPECT_THROW(web_mercator({pi, 0}), std::invalid_argument);
-    EXPECT_THROW(forward_mercator({}, {0}), std::invalid_argument);
-    EXPECT_THROW(inverse_mercator({0, invalid}, unit), std::invalid_argument);
-    EXPECT_THROW(inverse_normalized_mercator({invalid, 0}), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(mercator_ordinate(half_pi)), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(web_mercator({pi, 0})), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(forward_mercator({}, {0})), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(inverse_mercator({0, invalid}, unit)), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(inverse_normalized_mercator({invalid, 0})), std::invalid_argument);
 }
 
 TEST(SphericalSegment, CrossTrackAndEndpointCases) {
@@ -79,8 +79,8 @@ TEST(SphericalSegment, CrossTrackAndEndpointCases) {
     EXPECT_EQ(segment_distance_m({half_pi, 2}, {half_pi, 1}, {}, unit), 0);
     EXPECT_NEAR(segment_distance_m({half_pi, 0}, {1, 0}, {1, pi}, unit), 0, 1e-15);
     EXPECT_NEAR(segment_distance_m({1e-12, 1e-10}, {}, {0, 2e-10}, unit), 1e-12, 1e-24);
-    EXPECT_THROW(segment_distance_m({}, {}, {}, {-1}), std::invalid_argument);
-    EXPECT_THROW(segment_distance_m({}, {invalid, 0}, {}, unit), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(segment_distance_m({}, {}, {}, {-1})), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(segment_distance_m({}, {invalid, 0}, {}, unit)), std::invalid_argument);
 }
 
 TEST(SphericalSegment, AmbiguousAndResolvedAntipodes) {
@@ -104,8 +104,8 @@ TEST(SphericalBounds, ExactCapAndLegacyClipping) {
     EXPECT_EQ(pole.east_rad, pi);
     EXPECT_TRUE(bounds_contain(spherical_cap_bounds({}, pi, unit), {-half_pi, 2}));
     EXPECT_TRUE(bounds_contain(spherical_cap_bounds({0, pi}, 0, unit), {0, -pi}));
-    EXPECT_THROW(spherical_cap_bounds({}, -1, unit), std::invalid_argument);
-    EXPECT_THROW(spherical_cap_bounds({}, 1, {invalid}), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(spherical_cap_bounds({}, -1, unit)), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(spherical_cap_bounds({}, 1, {invalid})), std::invalid_argument);
 }
 
 TEST(SphericalBounds, ClosedWrappedRectangles) {

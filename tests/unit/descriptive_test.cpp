@@ -42,17 +42,17 @@ TEST(Descriptive, UnsortedTiesAndExtremes) {
 }
 
 TEST(Descriptive, InvalidSamplesAndProbabilities) {
-    EXPECT_THROW(summarize({}), std::invalid_argument);
-    EXPECT_THROW(nearest_rank({}, 0.5), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(summarize({})), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(nearest_rank({}, 0.5)), std::invalid_argument);
     const double valid[] = {1};
     for (double p : {-0.1, 1.1, std::numeric_limits<double>::quiet_NaN()}) {
-        EXPECT_THROW(nearest_rank(valid, p), std::invalid_argument);
+        EXPECT_THROW(static_cast<void>(nearest_rank(valid, p)), std::invalid_argument);
     }
     for (double x : {std::numeric_limits<double>::infinity(),
                      std::numeric_limits<double>::quiet_NaN()}) {
         const double bad[] = {1, x};
-        EXPECT_THROW(summarize(bad), std::invalid_argument);
-        EXPECT_THROW(nearest_rank(bad, 0), std::invalid_argument);
+        EXPECT_THROW(static_cast<void>(summarize(bad)), std::invalid_argument);
+        EXPECT_THROW(static_cast<void>(nearest_rank(bad, 0)), std::invalid_argument);
     }
 }
 } // namespace
