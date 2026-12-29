@@ -16,7 +16,7 @@ mkdir -p "$work/missing"
 cat > "$work/missing/CMakeLists.txt" <<'CMAKE'
 cmake_minimum_required(VERSION 3.22)
 project(MissingComponent LANGUAGES CXX)
-find_package(MathForge 0.1 CONFIG REQUIRED COMPONENTS Nonexistent)
+find_package(MathForge 0.2 CONFIG REQUIRED COMPONENTS Nonexistent)
 CMAKE
 if cmake -S "$work/missing" -B "$work/missing-build" -DCMAKE_PREFIX_PATH="$work/relocated" > "$work/missing.log" 2>&1; then
     echo "ERROR: Missing required component was accepted"

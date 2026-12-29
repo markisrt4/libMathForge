@@ -1,7 +1,7 @@
 # libMathForge
 Shared native mathematical infrastructure for the TechForge ecosystem.
 
-Version 0.1.0 is under development. The initial scope is shared mathematics for EarthForge and NavigationForge.
+Version 0.2.0 is under development. See the [changelog](CHANGELOG.md).
 
 ## Build
 Install CMake 3.22+, a C++20 compiler and GoogleTest for testing. No dependencies are downloaded by CMake.
@@ -12,8 +12,11 @@ ctest --preset debug
 cmake --install build/debug --prefix /path/to/sdk
 ```
 For a dependency-free native build configure with BUILD_TESTING=OFF. Python is not required.
-Consumers use find_package(MathForge 0.1 CONFIG REQUIRED COMPONENTS Core) and link MathForge::Core.
-The optional Python bindings and additional mathematical components are planned, not yet implemented.
+Consumers use find_package(MathForge 0.2 CONFIG REQUIRED COMPONENTS Core) and link MathForge::Core.
+Spherical Mercator, minor-arc distance and wrapped bounds use MathForge::Geodesy.
+Nearest-rank quantiles and summaries use MathForge::Statistics. Signed remainder
+angles use MathForge::Core. All three components are available through the
+aggregate target and the optional typed Python package.
 
 Quality bootstrap: scripts/install_forge_ci.sh; then ci/forge --help.
 

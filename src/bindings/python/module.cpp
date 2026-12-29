@@ -7,6 +7,10 @@
 #include "mathforge/geodesy/spherical.hpp"
 #include "mathforge/kinematics/angular_motion.hpp"
 #include "mathforge/statistics/uncertainty.hpp"
+#include "mathforge/geodesy/mercator.hpp"
+#include "mathforge/geodesy/segment.hpp"
+#include "mathforge/statistics/descriptive.hpp"
+#include <vector>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
@@ -69,6 +73,11 @@ PYBIND11_MODULE(_native, m) {
              }),
              py::arg("latitude_rad"), py::arg("longitude_rad"), py::arg("altitude_m") = py::none(),
              py::arg("altitude_reference") = AltitudeReference::Unknown)
+        .def_static("unwrapped", [](double latitude_rad, double longitude_rad) {
+            auto point = normalized_geodetic({latitude_rad, longitude_rad});
+            point.longitude_rad = longitude_rad;
+            return point;
+        }, "Create a validated horizontal point retaining the supplied longitude in radians.")
         .def_readonly("latitude_rad", &GeodeticPoint::latitude_rad)
         .def_readonly("longitude_rad", &GeodeticPoint::longitude_rad)
         .def_readonly("altitude_m", &GeodeticPoint::altitude_m)
@@ -87,6 +96,7 @@ PYBIND11_MODULE(_native, m) {
     m.def("interpolate_great_circle", &interpolate_great_circle);
     m.def("interpolate_geographic_linear", &interpolate_geographic_linear);
     py::class_<GeographicBounds>(m, "GeographicBounds")
+        .def(py::init<double, double, double, double>())
         .def_readonly("south_rad", &GeographicBounds::south_rad)
         .def_readonly("west_rad", &GeographicBounds::west_rad)
         .def_readonly("north_rad", &GeographicBounds::north_rad)
@@ -122,4 +132,41 @@ PYBIND11_MODULE(_native, m) {
         .def("rotate", &Covariance3::rotate);
     m.def("propagate_position", &propagate_position, py::arg("position"), py::arg("velocity"),
           py::arg("dt_s"), py::arg("acceleration") = py::none());
+    py::class_<NormalizedMercator>(m, "NormalizedMercator")
+        .def(py::init<double, double>())
+        .def_readonly("u", &NormalizedMercator::u)
+        .def_readonly("v", &NormalizedMercator::v);
+    py::class_<MercatorMeters>(m, "MercatorMeters")
+        .def(py::init<double, double>())
+        .def_readonly("x_m", &MercatorMeters::x_m)
+        .def_readonly("y_m", &MercatorMeters::y_m);
+    py::class_<DescriptiveSummary>(m, "DescriptiveSummary")
+        .def_readonly("count", &DescriptiveSummary::count)
+        .def_readonly("minimum", &DescriptiveSummary::minimum)
+        .def_readonly("maximum", &DescriptiveSummary::maximum)
+        .def_readonly("mean", &DescriptiveSummary::mean)
+        .def_readonly("p50", &DescriptiveSummary::p50)
+        .def_readonly("p95", &DescriptiveSummary::p95)
+        .def_readonly("p99", &DescriptiveSummary::p99);
+    m.def("remainder_angle", &remainder_angle);
+    m.def("remainder_delta", &remainder_delta);
+    m.def("interpolate_remainder", &interpolate_remainder);
+    m.def("mercator_ordinate", &mercator_ordinate);
+    m.def("inverse_mercator_ordinate", &inverse_mercator_ordinate);
+    m.def("clip_web_mercator_latitude", &clip_web_mercator_latitude);
+    m.def("normalized_mercator", &normalized_mercator);
+    m.def("web_mercator", &web_mercator);
+    m.def("inverse_normalized_mercator", &inverse_normalized_mercator);
+    m.def("normalized_to_meters", &normalized_to_meters);
+    m.def("meters_to_normalized", &meters_to_normalized);
+    m.def("forward_mercator", &forward_mercator);
+    m.def("inverse_mercator", &inverse_mercator);
+    m.def("segment_distance_m", &segment_distance_m);
+    m.def("spherical_cap_bounds", &spherical_cap_bounds);
+    m.def("bounds_contain", &bounds_contain);
+    m.def("bounds_intersect", &bounds_intersect);
+    m.def("nearest_rank", [](const std::vector<double>& samples, double probability) {
+        return nearest_rank(samples, probability);
+    });
+    m.def("summarize", [](const std::vector<double>& samples) { return summarize(samples); });
 }
