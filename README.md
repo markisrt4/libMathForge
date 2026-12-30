@@ -38,3 +38,6 @@ Run `./ci/forge quality --profile full` for the native quality matrix,
 `bash scripts/validate_python.sh` for isolated wheel and Python validation.
 Legacy parity requires a separately installed reference NavigationForge
 revision; see docs/python.md. These checks are complementary, not substitutes.
+
+See [CPU build profiles](docs/acceleration.md) for optional Forge Platform integration,
+compiler reports and relocated SDK checks.
