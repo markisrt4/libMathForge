@@ -36,6 +36,10 @@ done
 
 if [[ $# -gt 0 ]]; then
     sdk=(-DCMAKE_PREFIX_PATH="$1" -DMATHFORGE_PLATFORM=ON)
+    configure_profile no-hwy runtime-dispatch "${sdk[@]}" -DCMAKE_DISABLE_FIND_PACKAGE_hwy=TRUE
+    grep -Fxq backend=portable "$work/no-hwy/mathforge-profile-Release.txt"
+    expect_failure "Highway requires" configure_profile require-hwy runtime-dispatch "${sdk[@]}" \
+        -DMATHFORGE_HIGHWAY=ON -DCMAKE_DISABLE_FIND_PACKAGE_hwy=TRUE
     expect_failure 'native-local requires a native toolchain' configure_profile rejected native-local \
         "${sdk[@]}" -DCMAKE_SYSTEM_NAME=Linux
     for profile in portable auto-vectorized runtime-dispatch native-local diagnostic; do

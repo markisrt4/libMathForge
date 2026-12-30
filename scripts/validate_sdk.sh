@@ -7,6 +7,11 @@ trap 'rm -rf "$work"' EXIT
 profile=${1:-portable}
 provider=OFF
 needs_cpu=OFF
+needs_hwy=OFF
+if [[ $# -ge 3 ]]; then
+    needs_hwy=ON
+    export CMAKE_PREFIX_PATH="$3${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
+fi
 if [[ $# -ge 2 ]]; then
     provider=ON
     export CMAKE_PREFIX_PATH="$2${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
@@ -16,7 +21,7 @@ if [[ $# -ge 2 ]]; then
 elif [[ "$profile" != portable ]]; then
     provider=AUTO
 fi
-producer=("-DMATHFORGE_PROFILE=$profile" "-DMATHFORGE_PLATFORM=$provider")
+producer=("-DMATHFORGE_HIGHWAY=$needs_hwy" "-DMATHFORGE_PROFILE=$profile" "-DMATHFORGE_PLATFORM=$provider")
 if [[ $# -lt 2 ]]; then
     producer+=(-DCMAKE_DISABLE_FIND_PACKAGE_ForgePlatform=TRUE)
 fi
@@ -25,7 +30,17 @@ cmake --build "$work/build" --parallel 2
 cmake --install "$work/build" --prefix "$work/sdk"
 mv "$work/sdk" "$work/relocated"
 consumer=(-S "$root/tests/integration/sdk" -DCMAKE_PREFIX_PATH="$work/relocated"
-    "-DEXPECT_CPU=$needs_cpu")
+    "-DEXPECT_CPU=$needs_cpu" "-DEXPECT_HWY=$needs_hwy")
+if [[ "$needs_hwy" == ON ]]; then
+    if cmake "${consumer[@]}" -B "$work/no-hwy" -DCMAKE_DISABLE_FIND_PACKAGE_hwy=TRUE \
+        >"$work/no-hwy.log" 2>&1; then
+        echo "Expected missing Highway dependency to reject consumer" >&2
+        exit 1
+    fi
+    grep -q CMAKE_DISABLE_FIND_PACKAGE_hwy "$work/no-hwy.log"
+else
+    consumer+=(-DCMAKE_DISABLE_FIND_PACKAGE_hwy=TRUE)
+fi
 if [[ "$needs_cpu" == ON ]]; then
     if cmake "${consumer[@]}" -B "$work/no-cpu" -DCMAKE_DISABLE_FIND_PACKAGE_ForgePlatform=TRUE \
         >"$work/no-cpu.log" 2>&1; then
