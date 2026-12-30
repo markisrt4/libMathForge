@@ -4,6 +4,10 @@
 #include <numeric>
 #include <stdexcept>
 
+#if defined(MATHFORGE_CHECK_ARM64) && !defined(__aarch64__)
+#error "Expected an ARM64 compiler target"
+#endif
+
 int main() {
     std::array<double, 257> values{};
     std::iota(values.begin(), values.end(), 1.0);

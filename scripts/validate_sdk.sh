@@ -4,6 +4,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 root="$PWD"
 work="$(mktemp -d "${TMPDIR:-/tmp}/mathforge-sdk.XXXXXXXX")"
 trap 'rm -rf "$work"' EXIT
+if (( $# > 3 )); then
+    echo "Usage: $0 [profile [ForgePlatform-prefix [Highway-prefix]]]" >&2
+    exit 2
+fi
 profile=${1:-portable}
 provider=OFF
 needs_cpu=OFF
@@ -28,7 +32,7 @@ fi
 common=(-DCMAKE_BUILD_TYPE=Release -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF)
 if [[ -n ${CMAKE_TOOLCHAIN_FILE:-} ]]; then
     if [[ $# -ge 2 ]]; then
-        common+=("-DCMAKE_FIND_ROOT_PATH=$2;${3:-$2}")
+        common+=("-DMATHFORGE_TARGET_PREFIXES=$2;${3:-$2}")
     fi
     common+=("-DCMAKE_TOOLCHAIN_FILE=$CMAKE_TOOLCHAIN_FILE")
 fi
@@ -36,6 +40,11 @@ cmake -S "$root" "${common[@]}" "${producer[@]}" -B "$work/build" \
     -DBUILD_TESTING=OFF -DMATHFORGE_BUILD_PYTHON=OFF -DCMAKE_INSTALL_LIBDIR=lib
 cmake --build "$work/build" --config Release --parallel 2
 cmake --install "$work/build" --config Release --prefix "$work/sdk"
+if grep -rF -e "$work/build" -e "$work/sdk" -e "$root/src" -e "$root/include" \
+    "$work/sdk/lib/cmake/MathForge"; then
+    echo "SDK metadata embeds a producer path" >&2
+    exit 1
+fi
 report="$work/build/mathforge-profile-Release.txt"
 cross=$(sed -n 's/^cross=//p' "$report")
 case "$cross" in
@@ -94,10 +103,12 @@ mkdir -p "$work/missing"
 cat > "$work/missing/CMakeLists.txt" <<'CMAKE'
 cmake_minimum_required(VERSION 3.22)
 project(MissingComponent LANGUAGES CXX)
-find_package(MathForge 0.3 CONFIG QUIET)
+set(installed_dir "${MathForge_DIR}")
+find_package(MathForge 0.1 CONFIG QUIET PATHS "${installed_dir}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
 if(MathForge_FOUND)
     message(FATAL_ERROR "Incompatible minor version accepted")
 endif()
+set(MathForge_DIR "${installed_dir}")
 find_package(MathForge 0.2 CONFIG REQUIRED COMPONENTS Nonexistent)
 CMAKE
 if cmake -S "$work/missing" -B "$work/missing-build" "${common[@]}" "$package" > "$work/missing.log" 2>&1; then

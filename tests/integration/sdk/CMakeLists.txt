@@ -27,6 +27,9 @@ target_link_libraries(aggregate_check PRIVATE MathForge::MathForge)
 add_test(NAME aggregate_sdk COMMAND aggregate_check)
 
 add_executable(statistics_check statistics.cpp)
+if(EXPECT_PROCESSOR MATCHES "^(aarch64|arm64)$")
+    target_compile_definitions(statistics_check PRIVATE MATHFORGE_CHECK_ARM64)
+endif()
 target_link_libraries(statistics_check PRIVATE MathForge::Statistics)
 add_test(NAME statistics_sdk COMMAND statistics_check)
 
