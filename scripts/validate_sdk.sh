@@ -4,11 +4,39 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 root="$PWD"
 work="$(mktemp -d "${TMPDIR:-/tmp}/mathforge-sdk.XXXXXXXX")"
 trap 'rm -rf "$work"' EXIT
-cmake -S "$root" -B "$work/build" -DBUILD_TESTING=OFF -DMATHFORGE_BUILD_PYTHON=OFF -DCMAKE_BUILD_TYPE=Release
+profile=${1:-portable}
+provider=OFF
+needs_cpu=OFF
+if [[ $# -ge 2 ]]; then
+    provider=ON
+    export CMAKE_PREFIX_PATH="$2${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
+    case "$profile" in
+        runtime-dispatch|native-local) needs_cpu=ON ;;
+    esac
+elif [[ "$profile" != portable ]]; then
+    provider=AUTO
+fi
+producer=("-DMATHFORGE_PROFILE=$profile" "-DMATHFORGE_PLATFORM=$provider")
+if [[ $# -lt 2 ]]; then
+    producer+=(-DCMAKE_DISABLE_FIND_PACKAGE_ForgePlatform=TRUE)
+fi
+cmake -S "$root" "${producer[@]}" -B "$work/build" -DBUILD_TESTING=OFF -DMATHFORGE_BUILD_PYTHON=OFF -DCMAKE_BUILD_TYPE=Release
 cmake --build "$work/build" --parallel 2
 cmake --install "$work/build" --prefix "$work/sdk"
 mv "$work/sdk" "$work/relocated"
-cmake -S "$root/tests/integration/sdk" -B "$work/consumer" -DCMAKE_PREFIX_PATH="$work/relocated"
+consumer=(-S "$root/tests/integration/sdk" -DCMAKE_PREFIX_PATH="$work/relocated"
+    "-DEXPECT_CPU=$needs_cpu")
+if [[ "$needs_cpu" == ON ]]; then
+    if cmake "${consumer[@]}" -B "$work/no-cpu" -DCMAKE_DISABLE_FIND_PACKAGE_ForgePlatform=TRUE \
+        >"$work/no-cpu.log" 2>&1; then
+        echo "Expected missing CPU dependency to reject consumer" >&2
+        exit 1
+    fi
+    grep -q ForgePlatform "$work/no-cpu.log"
+else
+    consumer+=(-DCMAKE_DISABLE_FIND_PACKAGE_ForgePlatform=TRUE)
+fi
+cmake "${consumer[@]}" -B "$work/consumer"
 cmake --build "$work/consumer" --parallel 2
 ctest --test-dir "$work/consumer" --output-on-failure
 
