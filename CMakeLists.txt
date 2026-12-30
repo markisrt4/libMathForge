@@ -29,7 +29,7 @@ set_target_properties(mathforge_kinematics PROPERTIES EXPORT_NAME Kinematics POS
 target_link_libraries(mathforge_kinematics PUBLIC mathforge_geometry)
 
 add_library(mathforge_statistics STATIC src/statistics/covariance3.cpp src/statistics/uncertainty.cpp
-    src/statistics/descriptive.cpp)
+    src/statistics/descriptive.cpp src/statistics/finite_scan.cpp)
 add_library(MathForge::Statistics ALIAS mathforge_statistics)
 set_target_properties(mathforge_statistics PROPERTIES EXPORT_NAME Statistics POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS OFF)
 target_link_libraries(mathforge_statistics PUBLIC mathforge_geometry)
@@ -42,6 +42,9 @@ target_link_libraries(mathforge INTERFACE mathforge_core mathforge_geometry math
 include(cmake/MathForgeAcceleration.cmake)
 mathforge_configure_acceleration(mathforge_core mathforge_geometry mathforge_geodesy
     mathforge_kinematics mathforge_statistics)
+
+add_executable(mathforge_backend_report EXCLUDE_FROM_ALL src/statistics/backend_report.cpp)
+target_link_libraries(mathforge_backend_report PRIVATE MathForge::Statistics)
 
 if(MATHFORGE_BUILD_PYTHON)
     find_package(Python 3.12 REQUIRED COMPONENTS Interpreter Development.Module)

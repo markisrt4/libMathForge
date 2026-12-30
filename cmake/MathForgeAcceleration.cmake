@@ -2,7 +2,13 @@ set(MATHFORGE_PROFILE portable CACHE STRING "Requested Forge Platform CPU profil
 set(MATHFORGE_PLATFORM AUTO CACHE STRING "Forge Platform SDK policy (AUTO, ON or OFF)")
 set_property(CACHE MATHFORGE_PLATFORM PROPERTY STRINGS AUTO ON OFF)
 
+set(MATHFORGE_HIGHWAY AUTO CACHE STRING "Highway for dispatch profiles (AUTO, ON or OFF)")
+set_property(CACHE MATHFORGE_HIGHWAY PROPERTY STRINGS AUTO ON OFF)
+
 function(mathforge_configure_acceleration)
+    if(NOT MATHFORGE_HIGHWAY MATCHES "^(AUTO|ON|OFF)$")
+        message(FATAL_ERROR "Expected MATHFORGE_HIGHWAY=AUTO, ON or OFF")
+    endif()
     set(profiles portable auto-vectorized runtime-dispatch native-local diagnostic)
     set_property(CACHE MATHFORGE_PROFILE PROPERTY STRINGS ${profiles})
     if(NOT MATHFORGE_PROFILE IN_LIST profiles)
@@ -57,9 +63,28 @@ function(mathforge_configure_acceleration)
             target_compile_options(${target} PRIVATE ${remarks})
         endif()
     endforeach()
+    set(backend portable)
+    set(MathForge_NEEDS_HIGHWAY OFF PARENT_SCOPE)
     if(effective MATCHES "^(runtime-dispatch|native-local)$")
         target_link_libraries(mathforge_core PRIVATE ForgePlatform::CPU)
         set(MathForge_NEEDS_CPU ON PARENT_SCOPE)
+        if(NOT MATHFORGE_HIGHWAY STREQUAL "OFF")
+            find_package(hwy CONFIG QUIET)
+            if(hwy_FOUND AND TARGET hwy::hwy)
+                set(backend highway)
+                set(MathForge_NEEDS_HIGHWAY ON PARENT_SCOPE)
+                target_link_libraries(mathforge_statistics PRIVATE hwy::hwy)
+                target_compile_definitions(mathforge_statistics PRIVATE MATHFORGE_USE_HIGHWAY=1)
+                # foreach_target.h re-includes this translation unit per target.
+                target_include_directories(mathforge_statistics PRIVATE
+                    "${CMAKE_CURRENT_SOURCE_DIR}/src/statistics")
+                set_source_files_properties(src/statistics/finite_scan.cpp PROPERTIES
+                    SKIP_UNITY_BUILD_INCLUSION ON SKIP_PRECOMPILE_HEADERS ON)
+            endif()
+        endif()
+    endif()
+    if(MATHFORGE_HIGHWAY STREQUAL "ON" AND NOT backend STREQUAL "highway")
+        message(FATAL_ERROR "Highway requires an SDK dispatch profile and installed hwy::hwy")
     endif()
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mathforge-profile-$<CONFIG>.txt"
         CONTENT "requested=${MATHFORGE_PROFILE}
@@ -72,7 +97,8 @@ target=${CMAKE_SYSTEM_NAME}/${CMAKE_SYSTEM_PROCESSOR}
 host=${CMAKE_HOST_SYSTEM_NAME}/${CMAKE_HOST_SYSTEM_PROCESSOR}
 cross=${CMAKE_CROSSCOMPILING}
 additional_remarks=${remarks}
-variants=none
+backend=${backend}
+forge_variants=none
 ")
-    message(STATUS "MathForge: requested=${MATHFORGE_PROFILE} effective=${effective} provider=${provider}")
+    message(STATUS "MathForge: requested=${MATHFORGE_PROFILE} effective=${effective} provider=${provider} backend=${backend}")
 endfunction()
