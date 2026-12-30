@@ -31,7 +31,26 @@ function(mathforge_configure_acceleration)
     if(NOT effective STREQUAL MATHFORGE_PROFILE)
         message(STATUS "MathForge: SDK disabled or unavailable, keeping portable baseline")
     endif()
+    set(remarks none)
+    if(effective MATCHES "^(auto-vectorized|diagnostic)$" AND NOT MSVC)
+        # v1 diagnostic already requests successful loop transformations.
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            set(remarks -fopt-info-vec-missed)
+            if(effective STREQUAL "auto-vectorized")
+                list(APPEND remarks -fopt-info-vec-optimized)
+            endif()
+        elseif(CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|AppleClang)$")
+            set(remarks -Rpass-missed=loop-vectorize -Rpass-analysis=loop-vectorize)
+            if(effective STREQUAL "auto-vectorized")
+                list(APPEND remarks -Rpass=loop-vectorize)
+            endif()
+        endif()
+    endif()
     foreach(target IN LISTS ARGN)
+        set_property(TARGET ${target} PROPERTY EXPORT_COMPILE_COMMANDS ON)
+        if(NOT remarks STREQUAL "none")
+            target_compile_options(${target} PRIVATE ${remarks})
+        endif()
         if(NOT provider STREQUAL "standalone")
             # Delegate native-local toolchain rejection and all optimization flags.
             forge_platform_cpu_profile_v1(${target} "${effective}")
@@ -42,5 +61,18 @@ function(mathforge_configure_acceleration)
         target_link_libraries(mathforge_core PRIVATE ForgePlatform::CPU)
         set(MathForge_NEEDS_CPU ON PARENT_SCOPE)
     endif()
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mathforge-profile-$<CONFIG>.txt"
+        CONTENT "requested=${MATHFORGE_PROFILE}
+effective=${effective}
+provider=${provider}
+configuration=$<CONFIG>
+compiler=${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}
+compiler_target=${CMAKE_CXX_COMPILER_TARGET}
+target=${CMAKE_SYSTEM_NAME}/${CMAKE_SYSTEM_PROCESSOR}
+host=${CMAKE_HOST_SYSTEM_NAME}/${CMAKE_HOST_SYSTEM_PROCESSOR}
+cross=${CMAKE_CROSSCOMPILING}
+additional_remarks=${remarks}
+variants=none
+")
     message(STATUS "MathForge: requested=${MATHFORGE_PROFILE} effective=${effective} provider=${provider}")
 endfunction()
