@@ -1,0 +1,91 @@
+# Native numerical comparisons (MAR-150 MF-A07–A08)
+
+The build-only mathforge_bench module calls the same C++20 libraries as
+SDK consumers. It adds no installed targets, Python binding dependency or
+production dispatch code. Existing Forge Platform v0.3.0 CPU comparison
+helpers measure their own kernels. This driver instead passes native batches
+to the public forge_platform.performance.benchmark callable API. That API
+owns warmups, trial clocks, resource samples and units per second. CPU
+inventory and affinity come from forge_platform.cpu.
+
+## Collect matched reports
+
+Use the same checkout, compiler and deployment ABI for each fresh build.
+Install the Forge Platform 0.3 CPU SDK and Python package in advance.
+Set SDK and HWY to absolute installed prefixes. Highway needs a shared or
+PIC library suitable for linking into a module. Use an executable filesystem
+on Termux. Nothing is downloaded. Run on the target with Python 3.10+
+and Makefiles or Ninja, using a single configuration.
+
+```bash
+set -euo pipefail
+work=$(mktemp -d "${TMPDIR:-/tmp}/mathforge-bench.XXXXXXXX")
+git rev-parse HEAD > "$work/revision"
+for profile in portable auto-vectorized runtime-dispatch; do
+    build="$work/$profile"
+    highway=OFF
+    if [[ $profile == runtime-dispatch ]]; then highway=ON; fi
+    cmake -S . -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+        -DCMAKE_PREFIX_PATH="$SDK;$HWY" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+        -DMATHFORGE_BUILD_BENCHMARKS=ON -DMATHFORGE_PLATFORM=ON \
+        -DMATHFORGE_PROFILE="$profile" -DMATHFORGE_HIGHWAY="$highway"
+    cmake --build "$build" --target mathforge_bench --parallel 2
+    python3 benchmarks/run.py "$build/mathforge_bench.so" --all-targets \
+        --sizes 4097 65536 --passes 8 --warmups 3 --repetitions 7 > "$work/$profile.json"
+done
+python3 benchmarks/compare.py "$work/portable.json" "$work/auto-vectorized.json" \
+    "$work/runtime-dispatch.json" > "$work/comparison.json"
+echo "$work"
+```
+
+Omit runtime-dispatch and its report if Highway is unavailable. For a
+standalone baseline use MATHFORGE_PLATFORM=OFF and retain the actual flags.
+Portable with the SDK uses its O2 baseline, which can itself vectorize.
+Auto-vectorized uses O3 on supported drivers. The driver records command
+lines for the module and measured sources, including build paths. Keep
+each module with its own profile and compile_commands.json. Cross-build
+with the target packages and transfer those three files together.
+
+## Work and parity
+
+One pass covers a seeded shuffle of integers 1 through N, with N in
+1..1048576. Allocation and shuffle occur before timing. Each timed call
+includes one Python-to-native transition for the entire batch. Throughput
+counts input items, including for operations returning a single summary.
+
+| Workload | One pass | Untimed reference |
+| --- | --- | --- |
+| scan | Validate N finite doubles | Scalar predicate, including separate NaN tail rejection |
+| summary | Validate, copy, sort and summarize | Exact extrema, count and nearest ranks, analytical mean |
+| rotation | Rotate N vectors by a quarter turn around Z | Signed component permutation |
+| covariance | Apply a fixed symmetric matrix to N vectors | Explicit component equations |
+| mercator | Project and invert N normalized Mercator points | Original latitude and longitude in radians |
+
+The last three include input mapping and output stores. Floating comparisons
+use absolute error at most 1e-12 on these fixtures. Any failed reference
+aborts collection. Parity here complements the existing edge-case tests.
+For untimed regression use the same driver with --check --all-targets
+--sizes 1 7 100 257. With BUILD_TESTING enabled, GTest installed and Python
+available, native CTest registers this check and synthetic comparison tests.
+Neither asserts hardware speed. The checks need no Forge Python package.
+
+## Read the evidence
+
+Default selection measures all five jobs. Only scan and the validation
+stage of summary use Highway. With --all-targets the isolated driver also
+restricts Highway to each supported and generated target, rechecking the
+unmasked list before selection. It records the actual scan ISA and skips
+mismatches. Never load this private module in an application sharing Highway
+state. On Pi 4/5 ARM64 look for NEON. Compare SVE2 only where generated
+and supported. On x86-64 use the reported targets. Compiler-baseline means
+ordinary compiled code with no explicit ISA selection. Inspect compiler
+remarks or disassembly for instruction evidence. SLEEF stays external.
+
+Each measurement includes individual trials and aggregate resource data.
+Comparison ratios divide candidate median throughput by portable median
+throughput. Use equal sizes, passes, warmups and repetitions. Keep affinity
+stable across the entire run, optionally launching the driver under taskset
+on an allowed core. Unknown affinity is reported as null. Matching endpoints
+cannot prove an absence of migration. Inspect dispersion, thermal conditions
+and background load, alternate profile order and repeat on each board.
+Keep the JSON and revision together. Ratios are descriptive only.

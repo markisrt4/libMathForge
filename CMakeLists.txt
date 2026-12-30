@@ -103,6 +103,8 @@ if(MATHFORGE_BUILD_BENCHMARKS)
     if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
         find_package(Python 3.10 QUIET COMPONENTS Interpreter)
         if(Python_Interpreter_FOUND)
+            add_test(NAME mathforge_benchmark_comparison
+                COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/test_compare.py")
             add_test(NAME mathforge_benchmark_parity
                 COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/run.py"
                     "$<TARGET_FILE:mathforge_bench>" --check --all-targets --sizes 1 7 100 257)

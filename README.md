@@ -41,3 +41,6 @@ revision; see docs/python.md. These checks are complementary, not substitutes.
 
 See [CPU build profiles](docs/acceleration.md) for optional Forge Platform integration,
 compiler reports and relocated SDK checks.
+
+[Native numerical benchmarks](docs/benchmarks.md) are opt-in and use Forge Platform
+for CPU evidence, resource sampling and repeated measurement.

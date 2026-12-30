@@ -5,6 +5,7 @@
 #include "mathforge/statistics/descriptive.hpp"
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <numeric>
 #include <random>
