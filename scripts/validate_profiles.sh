@@ -54,6 +54,9 @@ if [[ $# -gt 0 ]]; then
             if [[ "$profile" == auto-vectorized || "$profile" == diagnostic ]]; then
                 grep -Eq -- '-fopt-info-vec-optimized|-Rpass=loop-vectorize' "$commands"
                 grep -Eq -- '-fopt-info-vec-missed|-Rpass-missed=loop-vectorize' "$commands"
+                if grep -Eq "^compiler=(Clang|AppleClang) " "$report"; then
+                    grep -q slp-vectorizer "$commands"
+                fi
             fi
         fi
     done
