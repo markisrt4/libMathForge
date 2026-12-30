@@ -89,3 +89,15 @@ write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/MathForgeConfigVer
     VERSION ${PROJECT_VERSION} COMPATIBILITY SameMinorVersion)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/MathForgeConfig.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/MathForgeConfigVersion.cmake" DESTINATION "${package_dir}")
+
+option(MATHFORGE_BUILD_BENCHMARKS "Build the local native measurement module" OFF)
+if(MATHFORGE_BUILD_BENCHMARKS)
+    add_library(mathforge_bench MODULE benchmarks/native.cpp)
+    target_include_directories(mathforge_bench PRIVATE src/statistics)
+    target_link_libraries(mathforge_bench PRIVATE MathForge::MathForge)
+    set_target_properties(mathforge_bench PROPERTIES PREFIX "" EXPORT_COMPILE_COMMANDS ON)
+    if(MathForge_NEEDS_HIGHWAY)
+        target_link_libraries(mathforge_bench PRIVATE hwy::hwy)
+        target_compile_definitions(mathforge_bench PRIVATE MATHFORGE_BENCH_HIGHWAY=1)
+    endif()
+endif()
