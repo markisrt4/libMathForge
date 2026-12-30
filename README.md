@@ -33,6 +33,9 @@ Native-only builds do not require either dependency.
 
 ## Qualification
 
+See [SDK and wheel qualification](docs/sdk-qualification.md) for the portable,
+Highway, ARM64 Linux and Termux matrix.
+
 Run `./ci/forge quality --profile full` for the native quality matrix,
 `bash scripts/validate_sdk.sh` for installed SDK relocation, and
 `bash scripts/validate_python.sh` for isolated wheel and Python validation.

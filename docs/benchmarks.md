@@ -89,3 +89,21 @@ on an allowed core. Unknown affinity is reported as null. Matching endpoints
 cannot prove an absence of migration. Inspect dispersion, thermal conditions
 and background load, alternate profile order and repeat on each board.
 Keep the JSON and revision together. Ratios are descriptive only.
+
+## Current findings and limits (MF-A09)
+
+No measured reports are available for this revision. The source establishes
+which work is eligible for acceleration. Highway handles finite validation
+in scan and summary. Summary still copies and sorts its input and performs
+ordered compensated summation. The scan ratio alone cannot predict the
+end-to-end result. Rotation, covariance and Mercator compare compiler
+profiles using the existing implementations. The synthetic comparison
+fixtures provide no device performance evidence.
+
+Prioritize native Raspberry Pi 5 (ARM64 Linux, Cortex-A76) measurements.
+Collect matched portable, auto-vectorized and runtime-dispatch reports,
+including actual NEON selection where supported. Record cooling and CPU
+placement. Keep Pi 4, x86-64 and Android/Termux results separate. No
+crossover size, preferred backend or speedup has been established. SLEEF
+remains comparison-only. SME, intelligent backend selection and further
+kernel optimization are deferred.
