@@ -67,7 +67,8 @@ TEST(Mercator, ExplicitClippingAndInvalidInputs) {
     EXPECT_THROW(static_cast<void>(web_mercator({pi, 0})), std::invalid_argument);
     EXPECT_THROW(static_cast<void>(forward_mercator({}, {0})), std::invalid_argument);
     EXPECT_THROW(static_cast<void>(inverse_mercator({0, invalid}, unit)), std::invalid_argument);
-    EXPECT_THROW(static_cast<void>(inverse_normalized_mercator({invalid, 0})), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(inverse_normalized_mercator({invalid, 0})),
+                 std::invalid_argument);
 }
 
 TEST(SphericalSegment, CrossTrackAndEndpointCases) {
@@ -80,7 +81,8 @@ TEST(SphericalSegment, CrossTrackAndEndpointCases) {
     EXPECT_NEAR(segment_distance_m({half_pi, 0}, {1, 0}, {1, pi}, unit), 0, 1e-15);
     EXPECT_NEAR(segment_distance_m({1e-12, 1e-10}, {}, {0, 2e-10}, unit), 1e-12, 1e-24);
     EXPECT_THROW(static_cast<void>(segment_distance_m({}, {}, {}, {-1})), std::invalid_argument);
-    EXPECT_THROW(static_cast<void>(segment_distance_m({}, {invalid, 0}, {}, unit)), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(segment_distance_m({}, {invalid, 0}, {}, unit)),
+                 std::invalid_argument);
 }
 
 TEST(SphericalSegment, AmbiguousAndResolvedAntipodes) {

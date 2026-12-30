@@ -3,16 +3,16 @@
 #include "mathforge/core/interpolation.hpp"
 #include "mathforge/core/version.hpp"
 #include "mathforge/geodesy/bounds.hpp"
+#include "mathforge/geodesy/mercator.hpp"
 #include "mathforge/geodesy/reference_frames.hpp"
+#include "mathforge/geodesy/segment.hpp"
 #include "mathforge/geodesy/spherical.hpp"
 #include "mathforge/kinematics/angular_motion.hpp"
-#include "mathforge/statistics/uncertainty.hpp"
-#include "mathforge/geodesy/mercator.hpp"
-#include "mathforge/geodesy/segment.hpp"
 #include "mathforge/statistics/descriptive.hpp"
-#include <vector>
+#include "mathforge/statistics/uncertainty.hpp"
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
+#include <vector>
 
 namespace py = pybind11;
 using namespace mathforge;
@@ -73,11 +73,14 @@ PYBIND11_MODULE(_native, m) {
              }),
              py::arg("latitude_rad"), py::arg("longitude_rad"), py::arg("altitude_m") = py::none(),
              py::arg("altitude_reference") = AltitudeReference::Unknown)
-        .def_static("unwrapped", [](double latitude_rad, double longitude_rad) {
-            auto point = normalized_geodetic({latitude_rad, longitude_rad});
-            point.longitude_rad = longitude_rad;
-            return point;
-        }, "Create a validated horizontal point retaining the supplied longitude in radians.")
+        .def_static(
+            "unwrapped",
+            [](double latitude_rad, double longitude_rad) {
+                auto point = normalized_geodetic({latitude_rad, longitude_rad});
+                point.longitude_rad = longitude_rad;
+                return point;
+            },
+            "Create a validated horizontal point retaining the supplied longitude in radians.")
         .def_readonly("latitude_rad", &GeodeticPoint::latitude_rad)
         .def_readonly("longitude_rad", &GeodeticPoint::longitude_rad)
         .def_readonly("altitude_m", &GeodeticPoint::altitude_m)

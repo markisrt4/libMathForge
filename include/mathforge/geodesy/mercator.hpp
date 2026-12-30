@@ -32,7 +32,8 @@ struct MercatorMeters {
 /** @brief Invert projected meters without longitude wrapping. Returns no altitude. */
 [[nodiscard]] GeodeticPoint inverse_mercator(MercatorMeters point, Sphere sphere);
 
-/** @brief Scale normalized coordinates directly to meters without clipping or latitude inversion. */
+/** @brief Scale normalized coordinates directly to meters without clipping or latitude inversion.
+ */
 [[nodiscard]] MercatorMeters normalized_to_meters(NormalizedMercator point, Sphere sphere);
 /** @brief Convert projected meters to normalized coordinates with the same positive radius. */
 [[nodiscard]] NormalizedMercator meters_to_normalized(MercatorMeters point, Sphere sphere);
