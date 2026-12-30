@@ -104,12 +104,12 @@ cat > "$work/missing/CMakeLists.txt" <<'CMAKE'
 cmake_minimum_required(VERSION 3.22)
 project(MissingComponent LANGUAGES CXX)
 set(installed_dir "${MathForge_DIR}")
-find_package(MathForge 0.1 CONFIG QUIET PATHS "${installed_dir}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+find_package(MathForge 0.2 CONFIG QUIET PATHS "${installed_dir}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
 if(MathForge_FOUND)
     message(FATAL_ERROR "Incompatible minor version accepted")
 endif()
 set(MathForge_DIR "${installed_dir}")
-find_package(MathForge 0.2 CONFIG REQUIRED COMPONENTS Nonexistent)
+find_package(MathForge 0.3 CONFIG REQUIRED COMPONENTS Nonexistent)
 CMAKE
 if cmake -S "$work/missing" -B "$work/missing-build" "${common[@]}" "$package" > "$work/missing.log" 2>&1; then
     echo "ERROR: Missing required component was accepted"

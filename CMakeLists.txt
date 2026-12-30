@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
-project(MathForge VERSION 0.2.0 LANGUAGES CXX)
+project(MathForge VERSION 0.3.0 LANGUAGES CXX)
+if(DEFINED SKBUILD_PROJECT_VERSION AND NOT SKBUILD_PROJECT_VERSION STREQUAL PROJECT_VERSION)
+    message(FATAL_ERROR "Wheel version ${SKBUILD_PROJECT_VERSION} differs from MathForge ${PROJECT_VERSION}")
+endif()
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 include(CTest)
@@ -7,6 +10,8 @@ option(MATHFORGE_BUILD_PYTHON "Build optional Python bindings" OFF)
 
 add_library(mathforge_core STATIC src/core/version.cpp src/core/angles.cpp src/core/interpolation.cpp)
 add_library(MathForge::Core ALIAS mathforge_core)
+set_source_files_properties(src/core/version.cpp PROPERTIES
+    COMPILE_DEFINITIONS "MATHFORGE_VERSION_STRING=\"${PROJECT_VERSION}\"")
 set_target_properties(mathforge_core PROPERTIES EXPORT_NAME Core POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS OFF)
 target_compile_features(mathforge_core PUBLIC cxx_std_20)
 target_include_directories(mathforge_core PUBLIC

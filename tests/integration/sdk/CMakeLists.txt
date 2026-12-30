@@ -6,7 +6,7 @@ endif()
 if(DEFINED EXPECT_PROCESSOR AND NOT CMAKE_SYSTEM_PROCESSOR STREQUAL EXPECT_PROCESSOR)
     message(FATAL_ERROR "Unexpected consumer target: ${CMAKE_SYSTEM_PROCESSOR}")
 endif()
-find_package(MathForge 0.2 CONFIG REQUIRED COMPONENTS Core Geometry Geodesy Kinematics Statistics
+find_package(MathForge 0.3 CONFIG REQUIRED COMPONENTS Core Geometry Geodesy Kinematics Statistics
     OPTIONAL_COMPONENTS Nonexistent)
 if(MathForge_Nonexistent_FOUND)
     message(FATAL_ERROR "Unknown optional component accepted")

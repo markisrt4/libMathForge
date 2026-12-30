@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+- Keep standalone portable builds as the default. Optionally use Forge Platform
+  0.3 CPU profiles for compiler optimization, diagnostics and dispatch builds.
+- Add optional Highway finite-sample validation for nearest_rank and summarize.
+  Preserve the public numerical APIs, ordering and compensated summation.
+- Add compiler reports, runtime target reporting and opt-in native benchmarks.
+  Raspberry Pi 5 performance qualification is pending.
+- Extend SDK relocation, ARM64 cross-link and Python wheel regression coverage.
+  Python wheels exclude the development SDK. Dispatch SDKs require the target
+  Forge Platform package and, when enabled, Highway.
+- Update CMake consumers to request MathForge 0.3 under SameMinorVersion.
+
 ## 0.2.0 - 2026-12-29
 
 - Add spherical Mercator in normalized coordinates and meters, with explicit Web clipping.
