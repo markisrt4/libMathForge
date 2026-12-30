@@ -13,10 +13,11 @@ WORKLOADS = (*SCANNING, "rotation", "covariance", "mercator")
 def load_module(path):
     """Describe the private native ABI without importing the Python bindings."""
     module = ctypes.CDLL(str(path.resolve()))
-    for name in (*WORKLOADS, "prepare", "select", "parity", "backend", "isa", "targets"):
+    for name in ("batch", "prepare", "select", "parity", "backend", "isa", "targets"):
         function = getattr(module, "mf_" + name)
         function.argtypes = []
         function.restype = ctypes.c_char_p if name in ("backend", "isa", "targets") else ctypes.c_bool
+    module.mf_batch.argtypes = [ctypes.c_size_t, ctypes.c_size_t]
     module.mf_prepare.argtypes = [ctypes.c_size_t]
     module.mf_select.argtypes = [ctypes.c_char_p]
     return module
@@ -41,12 +42,11 @@ def measure(module, name, size, args):
     from forge_platform import cpu
     from forge_platform.performance import BenchmarkConfig, benchmark
 
-    action = getattr(module, "mf_" + name)
+    index = WORKLOADS.index(name)
 
     def batch():
-        for _ in range(args.passes):
-            if not action():
-                raise RuntimeError(f"{name} failed")
+        if not module.mf_batch(index, args.passes):
+            raise RuntimeError(f"{name} failed")
 
     config = BenchmarkConfig(warmups=args.warmups, repetitions=args.repetitions,
                              units_per_run=size * args.passes)
@@ -79,7 +79,10 @@ def collect(module, args):
                        "selection": requested or "default",
                        "backend": backend if name in SCANNING else "compiler",
                        "isa": isa if name in SCANNING else "compiler-baseline"}
-                if not args.check:
+                if args.check:
+                    if not module.mf_batch(WORKLOADS.index(name), 2):
+                        raise RuntimeError(f"{name} batch failed")
+                else:
                     row.update(measure(module, name, size, args))
                 records.append(row)
             if requested:
@@ -99,8 +102,8 @@ def main():
     args = parser.parse_args()
     if not all(1 <= size <= 1048576 for size in args.sizes):
         parser.error("sizes must be in 1..1048576")
-    if args.warmups < 0 or args.repetitions < 1 or args.passes < 1:
-        parser.error("expected nonnegative warmups and positive passes and repetitions")
+    if args.warmups < 0 or args.repetitions < 1 or not 1 <= args.passes <= 65536:
+        parser.error("expected nonnegative warmups and 1..65536 passes and positive repetitions")
     evidence = {"schema": 1, "check_only": args.check}
     if not args.check:
         from forge_platform import cpu

@@ -183,3 +183,18 @@ extern "C" bool mf_parity() noexcept {
         return false;
     }
 }
+
+// Keep the language boundary outside the repetition loop, even for short scans.
+extern "C" bool mf_batch(std::size_t index, std::size_t passes) {
+    static constexpr bool (*actions[])() = {mf_scan, mf_summary, mf_rotation, mf_covariance,
+                                            mf_mercator};
+    if (index >= std::size(actions) || passes == 0) {
+        return false;
+    }
+    for (std::size_t i = 0; i < passes; ++i) {
+        if (!actions[index]()) {
+            return false;
+        }
+    }
+    return true;
+}
