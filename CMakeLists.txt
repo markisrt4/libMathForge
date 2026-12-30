@@ -52,7 +52,8 @@ if(MATHFORGE_BUILD_PYTHON)
     find_package(pybind11 CONFIG REQUIRED)
     pybind11_add_module(_native src/bindings/python/module.cpp)
     target_link_libraries(_native PRIVATE MathForge::MathForge)
-    install(TARGETS _native LIBRARY DESTINATION mathforge RUNTIME DESTINATION mathforge)
+    install(TARGETS _native LIBRARY DESTINATION mathforge COMPONENT Python
+        RUNTIME DESTINATION mathforge COMPONENT Python)
 endif()
 
 if(BUILD_TESTING)
