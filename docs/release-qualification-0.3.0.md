@@ -30,6 +30,22 @@ changelog ended at 0.2.0. The SDK installed no MathForge license. The wheel
 test checked payload and import but lacked a distribution-to-native version
 check. Resolve these source discrepancies before collecting evidence.
 
+## Candidate source changes
+
+The unreleased candidate now declares 0.3.0 in CMake, Doxygen and Python.
+The native version comes from CMake and feeds the Python binding. The
+wheel build checks scikit-build-core's project version when supplied.
+Consumers should request MathForge 0.3. The SDK check rejects the previous
+0.2 minor and checks the installed version. SDK and wheel checks compare
+the packaged license against the repository copy. The wheel check also
+compares installed distribution metadata with the loaded extension.
+
+Retain mathforge-profile-Release.txt from each build. It identifies the
+MathForge version, Forge Platform provider, effective backend and Highway
+version when reported. Resolve unknown versions from the installed package
+records before qualification. These changes still require execution.
+The managed bootstrap, quality settings and onboarding refs are unchanged.
+
 ## Remaining gates
 
 | Gate | Required evidence | State |

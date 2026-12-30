@@ -37,9 +37,10 @@ if [[ -n ${CMAKE_TOOLCHAIN_FILE:-} ]]; then
     common+=("-DCMAKE_TOOLCHAIN_FILE=$CMAKE_TOOLCHAIN_FILE")
 fi
 cmake -S "$root" "${common[@]}" "${producer[@]}" -B "$work/build" \
-    -DBUILD_TESTING=OFF -DMATHFORGE_BUILD_PYTHON=OFF -DCMAKE_INSTALL_LIBDIR=lib
+    -DBUILD_TESTING=OFF -DMATHFORGE_BUILD_PYTHON=OFF -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_DATADIR=share
 cmake --build "$work/build" --config Release --parallel 2
 cmake --install "$work/build" --config Release --prefix "$work/sdk"
+cmp "$root/LICENSE" "$work/sdk/share/licenses/MathForge/LICENSE"
 if grep -rF -e "$work/build" -e "$work/sdk" -e "$root/src" -e "$root/include" \
     "$work/sdk/lib/cmake/MathForge"; then
     echo "SDK metadata embeds a producer path" >&2

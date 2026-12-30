@@ -14,6 +14,7 @@ test = ["pytest>=8", "mypy>=1.13"]
 
 [tool.scikit-build]
 wheel.packages = ["python/mathforge"]
+wheel.license-files = ["LICENSE"]
 install.components = ["Python"]
 cmake.args = ["-DMATHFORGE_BUILD_PYTHON=ON", "-DBUILD_TESTING=OFF"]
 build.tool-args = ["-j2"]

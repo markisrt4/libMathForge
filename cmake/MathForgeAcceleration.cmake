@@ -64,6 +64,7 @@ function(mathforge_configure_acceleration)
         endif()
     endforeach()
     set(backend portable)
+    set(highway_version disabled)
     set(MathForge_NEEDS_HIGHWAY OFF PARENT_SCOPE)
     if(effective MATCHES "^(runtime-dispatch|native-local)$")
         target_link_libraries(mathforge_core PRIVATE ForgePlatform::CPU)
@@ -72,6 +73,11 @@ function(mathforge_configure_acceleration)
             find_package(hwy CONFIG QUIET)
             if(hwy_FOUND AND TARGET hwy::hwy)
                 set(backend highway)
+                if(hwy_VERSION)
+                    set(highway_version "${hwy_VERSION}")
+                else()
+                    set(highway_version unknown)
+                endif()
                 set(MathForge_NEEDS_HIGHWAY ON PARENT_SCOPE)
                 target_link_libraries(mathforge_statistics PRIVATE hwy::hwy)
                 target_compile_definitions(mathforge_statistics PRIVATE MATHFORGE_USE_HIGHWAY=1)
@@ -87,7 +93,9 @@ function(mathforge_configure_acceleration)
         message(FATAL_ERROR "Highway requires an SDK dispatch profile and installed hwy::hwy")
     endif()
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mathforge-profile-$<CONFIG>.txt"
-        CONTENT "requested=${MATHFORGE_PROFILE}
+        CONTENT "mathforge=${PROJECT_VERSION}
+highway=${highway_version}
+requested=${MATHFORGE_PROFILE}
 effective=${effective}
 provider=${provider}
 configuration=$<CONFIG>

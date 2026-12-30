@@ -8,6 +8,9 @@ if(DEFINED EXPECT_PROCESSOR AND NOT CMAKE_SYSTEM_PROCESSOR STREQUAL EXPECT_PROCE
 endif()
 find_package(MathForge 0.3 CONFIG REQUIRED COMPONENTS Core Geometry Geodesy Kinematics Statistics
     OPTIONAL_COMPONENTS Nonexistent)
+if(NOT MathForge_VERSION VERSION_EQUAL "0.3.0")
+    message(FATAL_ERROR "Unexpected installed SDK version: ${MathForge_VERSION}")
+endif()
 if(MathForge_Nonexistent_FOUND)
     message(FATAL_ERROR "Unknown optional component accepted")
 endif()

@@ -85,6 +85,7 @@ endif()
 
 install(TARGETS mathforge_core mathforge_geometry mathforge_geodesy mathforge_kinematics mathforge_statistics mathforge EXPORT MathForgeTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/MathForge")
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 set(package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/MathForge")
 install(EXPORT MathForgeTargets NAMESPACE MathForge:: DESTINATION "${package_dir}")
