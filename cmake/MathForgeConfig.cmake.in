@@ -1,4 +1,8 @@
 @PACKAGE_INIT@
+if(@MathForge_NEEDS_CPU@)
+    include(CMakeFindDependencyMacro)
+    find_dependency(ForgePlatform 0.3 CONFIG COMPONENTS CPU)
+endif()
 include("${CMAKE_CURRENT_LIST_DIR}/MathForgeTargets.cmake")
 foreach(component IN LISTS MathForge_FIND_COMPONENTS)
     if(TARGET MathForge::${component})

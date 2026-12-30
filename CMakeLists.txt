@@ -39,6 +39,10 @@ add_library(MathForge::MathForge ALIAS mathforge)
 set_target_properties(mathforge PROPERTIES EXPORT_NAME MathForge)
 target_link_libraries(mathforge INTERFACE mathforge_core mathforge_geometry mathforge_geodesy mathforge_kinematics mathforge_statistics)
 
+include(cmake/MathForgeAcceleration.cmake)
+mathforge_configure_acceleration(mathforge_core mathforge_geometry mathforge_geodesy
+    mathforge_kinematics mathforge_statistics)
+
 if(MATHFORGE_BUILD_PYTHON)
     find_package(Python 3.12 REQUIRED COMPONENTS Interpreter Development.Module)
     set(PYBIND11_FINDPYTHON ON)
