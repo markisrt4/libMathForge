@@ -1,5 +1,7 @@
 """Native MathForge public interface."""
 from ._native import (
+    PhaseDiscriminatorF32 as PhaseDiscriminatorF32,
+    PhaseDiscriminatorF64 as PhaseDiscriminatorF64,
     NormalizedMercator as NormalizedMercator,
     MercatorMeters as MercatorMeters,
     DescriptiveSummary as DescriptiveSummary,

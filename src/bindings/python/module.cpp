@@ -10,6 +10,9 @@
 #include "mathforge/geodesy/mercator.hpp"
 #include "mathforge/geodesy/segment.hpp"
 #include "mathforge/statistics/descriptive.hpp"
+#include "mathforge/dsp/phase.hpp"
+#include <pybind11/numpy.h>
+#include <cstdint>
 #include <vector>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -17,7 +20,28 @@
 namespace py = pybind11;
 using namespace mathforge;
 
+template<class T>
+void bind_phase(py::module_& m, const char* name) {
+    using State = PhaseDiscriminator<T>;
+    py::class_<State>(m, name)
+        .def(py::init<>())
+        .def("reset", &State::reset)
+        .def("process", [](State& state,
+                          py::array_t<std::complex<T>, py::array::c_style> input,
+                          T scale) {
+            if (input.ndim() != 1) throw py::value_error("expected one-dimensional IQ");
+            if (reinterpret_cast<std::uintptr_t>(input.data()) % alignof(std::complex<T>) != 0)
+                throw py::value_error("unaligned IQ input");
+            py::array_t<T> output(input.size());
+            state.process({input.data(), static_cast<std::size_t>(input.size())},
+                          {output.mutable_data(), static_cast<std::size_t>(output.size())}, scale);
+            return output;
+        }, py::arg("input").noconvert(), py::arg("scale") = T{1});
+}
+
 PYBIND11_MODULE(_native, m) {
+    bind_phase<float>(m, "PhaseDiscriminatorF32");
+    bind_phase<double>(m, "PhaseDiscriminatorF64");
     m.doc() = "Native MathForge mathematical primitives";
     m.attr("__version__") = std::string(version());
     m.attr("pi") = pi;

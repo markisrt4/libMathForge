@@ -34,10 +34,15 @@ add_library(MathForge::Statistics ALIAS mathforge_statistics)
 set_target_properties(mathforge_statistics PROPERTIES EXPORT_NAME Statistics POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS OFF)
 target_link_libraries(mathforge_statistics PUBLIC mathforge_geometry)
 
+add_library(mathforge_dsp STATIC src/dsp/phase.cpp)
+add_library(MathForge::DSP ALIAS mathforge_dsp)
+set_target_properties(mathforge_dsp PROPERTIES EXPORT_NAME DSP POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS OFF)
+target_link_libraries(mathforge_dsp PUBLIC mathforge_core)
+
 add_library(mathforge INTERFACE)
 add_library(MathForge::MathForge ALIAS mathforge)
 set_target_properties(mathforge PROPERTIES EXPORT_NAME MathForge)
-target_link_libraries(mathforge INTERFACE mathforge_core mathforge_geometry mathforge_geodesy mathforge_kinematics mathforge_statistics)
+target_link_libraries(mathforge INTERFACE mathforge_core mathforge_geometry mathforge_geodesy mathforge_kinematics mathforge_statistics mathforge_dsp)
 
 if(MATHFORGE_BUILD_PYTHON)
     find_package(Python 3.12 REQUIRED COMPONENTS Interpreter Development.Module)
@@ -67,9 +72,12 @@ if(BUILD_TESTING)
     add_executable(mathforge_statistics_test tests/unit/covariance_test.cpp tests/unit/descriptive_test.cpp)
     target_link_libraries(mathforge_statistics_test PRIVATE MathForge::Statistics GTest::gtest_main)
     gtest_discover_tests(mathforge_statistics_test)
+    add_executable(mathforge_dsp_test tests/unit/phase_test.cpp)
+    target_link_libraries(mathforge_dsp_test PRIVATE MathForge::DSP GTest::gtest_main)
+    gtest_discover_tests(mathforge_dsp_test)
 endif()
 
-install(TARGETS mathforge_core mathforge_geometry mathforge_geodesy mathforge_kinematics mathforge_statistics mathforge EXPORT MathForgeTargets
+install(TARGETS mathforge_core mathforge_geometry mathforge_geodesy mathforge_kinematics mathforge_statistics mathforge_dsp mathforge EXPORT MathForgeTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 set(package_dir "${CMAKE_INSTALL_LIBDIR}/cmake/MathForge")
