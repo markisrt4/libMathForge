@@ -2,6 +2,8 @@
 
 #ifdef MATHFORGE_USE_HIGHWAY
 #include <limits>
+#include "scan_selector.hpp"
+#include <forge_platform/cpu.hpp>
 
 #undef HWY_TARGET_INCLUDE
 #define HWY_TARGET_INCLUDE "finite_scan.cpp"
@@ -62,19 +64,61 @@ ScanFunction compiled_scan(ScanImplementation implementation) {
     }
     return nullptr;
 }
+// Restrict the first execution adapter to targets with established prerequisites.
+bool platform_eligible(ScanImplementation implementation) {
+    namespace cpu = forge::platform::cpu;
+    switch (implementation) {
+    case ScanImplementation::avx2:
+        return cpu::eligible(cpu::Isa::avx2);
+    case ScanImplementation::neon_without_aes:
+        return cpu::eligible(cpu::Isa::neon_fp);
+    default:
+        return false;
+    }
+}
+
+bool highway_eligible(ScanImplementation implementation) {
+    const auto supported = hwy::SupportedTargets();
+    switch (implementation) {
+    case ScanImplementation::avx2:
+        return (supported & HWY_AVX2) != 0;
+    case ScanImplementation::neon_without_aes:
+        return (supported & HWY_NEON_WITHOUT_AES) != 0;
+    default:
+        return false;
+    }
+}
 } // namespace
 
 bool scan_implementation_available(ScanImplementation implementation) {
     return implementation == ScanImplementation::portable || compiled_scan(implementation) != nullptr;
 }
 
+ScanResult scan_finite_preferred(std::span<const double> samples, ScanPreference preference) {
+    const auto decision = select_scan(preference, scan_implementation_available,
+                                      platform_eligible, highway_eligible);
+    if (decision.status == ScanSelectionStatus::selected) {
+        if (const auto function = compiled_scan(decision.implementation)) {
+            return function(samples.data(), samples.size());
+        }
+    }
+    return {portable_finite(samples), "portable", "scalar"};
+}
+
 ScanResult scan_finite(std::span<const double> samples) {
+    // Preserve the existing dispatch until identity and benchmark integration
+    // are complete. The guarded path above is not yet the production default.
     return HWY_DYNAMIC_DISPATCH(Scan)(samples.data(), samples.size());
 }
 } // namespace mathforge::detail
 #endif
 #else
+#include "scan_selector.hpp"
 namespace mathforge::detail {
+ScanResult scan_finite_preferred(std::span<const double> samples, ScanPreference) {
+    return {portable_finite(samples), "portable", "scalar"};
+}
+
 bool scan_implementation_available(ScanImplementation implementation) {
     return implementation == ScanImplementation::portable;
 }
