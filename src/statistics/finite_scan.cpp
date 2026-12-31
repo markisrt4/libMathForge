@@ -3,6 +3,8 @@
 #ifdef MATHFORGE_USE_HIGHWAY
 #include <limits>
 #include "scan_selector.hpp"
+#include "scan_identity.hpp"
+#include "scan_preference_cache.hpp"
 #include <forge_platform/cpu.hpp>
 
 #undef HWY_TARGET_INCLUDE
@@ -38,7 +40,6 @@ HWY_AFTER_NAMESPACE();
 
 #if HWY_ONCE
 namespace mathforge::detail {
-HWY_EXPORT(Scan);
 
 namespace {
 using ScanFunction = ScanResult (*)(const double*, std::size_t);
@@ -109,10 +110,16 @@ ScanResult scan_finite_preferred(std::span<const double> samples, ScanPreference
     return scan_finite_report(samples, preference).result;
 }
 
+ScanExecution scan_finite_automatic_report(std::span<const double> samples) {
+    // No historical measurements authorize production SIMD preferences yet.
+    static constexpr std::span<const ScanPolicyRecord> records{};
+    static const ScanIdentity identity;
+    thread_local ScanPreferenceCache cache(identity.view(), records);
+    return scan_finite_report(samples, cache.preference(samples.size()));
+}
+
 ScanResult scan_finite(std::span<const double> samples) {
-    // Preserve the existing dispatch until identity and benchmark integration
-    // are complete. The guarded path above is not yet the production default.
-    return HWY_DYNAMIC_DISPATCH(Scan)(samples.data(), samples.size());
+    return scan_finite_automatic_report(samples).result;
 }
 } // namespace mathforge::detail
 #endif
@@ -133,8 +140,12 @@ bool scan_implementation_available(ScanImplementation implementation) {
     return implementation == ScanImplementation::portable;
 }
 
+ScanExecution scan_finite_automatic_report(std::span<const double> samples) {
+    return scan_finite_report(samples, {ScanImplementation::portable, ScanPolicyStatus::unknown_identity});
+}
+
 ScanResult scan_finite(std::span<const double> samples) {
-    return {portable_finite(samples), "portable", "scalar"};
+    return scan_finite_automatic_report(samples).result;
 }
 } // namespace mathforge::detail
 #endif
