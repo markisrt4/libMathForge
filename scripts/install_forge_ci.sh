@@ -43,3 +43,33 @@ if [[ "$modern" == 0 && "${1:-}" == --consumer && $# == 1 ]]; then
 else
     bash "$work/bootstrap_quality.sh" "$version" "$PWD" "$@"
 fi
+
+# Provision the native Highway development SDK using the host package manager.
+# Offline bootstrap must not initiate package downloads.
+if [[ -n "${TERMUX_VERSION:-}" || "${PREFIX:-}" == /data/data/com.termux/files/usr ]]; then
+    highway_package=libhwy
+    if ! apt-cache show "$highway_package" >/dev/null 2>&1; then
+        highway_package=highway
+    fi
+    if ! dpkg-query -W -f='${Status}' "$highway_package" 2>/dev/null | grep -qx 'install ok installed'; then
+        if [[ -n "${FORGE_CI_OFFLINE:-}" ]]; then
+            echo "Install $highway_package before offline provisioning" >&2
+            exit 1
+        fi
+        pkg install -y "$highway_package"
+    fi
+elif command -v apt-get >/dev/null && command -v dpkg-query >/dev/null; then
+    if ! dpkg-query -W -f='${Status}' libhwy-dev 2>/dev/null | grep -qx 'install ok installed'; then
+        if [[ -n "${FORGE_CI_OFFLINE:-}" ]]; then
+            echo "Install libhwy-dev before offline provisioning" >&2
+            exit 1
+        fi
+        if (( EUID == 0 )); then
+            apt-get install -y libhwy-dev
+        else
+            sudo apt-get install -y libhwy-dev
+        fi
+    fi
+else
+    echo "Highway SDK: provision with the native host package manager if needed" >&2
+fi
