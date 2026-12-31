@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Require Forge Platform 0.4.2 for SDK-enabled builds and verify the exact
+  Python distribution version in comparative benchmark evidence.
+
 ## 0.3.1 - 2026-12-31
 
 - Adopt Forge Platform 0.4 CPU SDK profiles while retaining standalone

@@ -60,11 +60,13 @@ Do not extrapolate to other processors or compiler versions.
 
 ## Activation and diagnostics
 
-Resolve deployment identity through existing shared infrastructure where
-available. Forge Platform 0.4.1 native capabilities do not include CPU model
-identity. Until a reliable identity source is established, use portable;
-do not infer a board model from instruction masks. Do not introduce a
-mandatory Python runtime or another Forge Platform release for this work.
+Forge Platform 0.4.2 provides native deployment identity through
+`<forge_platform/identity.hpp>`. The scan selector uses
+`cpu::deployment_identity(cpu::discover_identity())` and retains the
+fingerprint only for `IdentityState::complete`. Missing or incomplete
+identity and unmatched policy records select portable. Never infer a board
+model from instruction masks. A fingerprint identifies a deployment only.
+Every candidate still requires the existing runtime execution guards.
 
 Keep standalone and explicit portable builds unchanged. Preserve existing
 build options and distinguish diagnostic overrides from automatic policy.

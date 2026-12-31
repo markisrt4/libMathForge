@@ -2,7 +2,7 @@
 
 The build-only mathforge_bench module calls the same C++20 libraries as
 SDK consumers. It adds no installed targets, Python binding dependency or
-production dispatch code. Existing Forge Platform v0.3.0 CPU comparison
+production dispatch code. Forge Platform CPU comparison
 helpers measure their own kernels. This driver instead passes native batches
 to the public forge_platform.performance.benchmark callable API. That API
 owns warmups, trial clocks, resource samples and units per second. CPU
@@ -11,7 +11,7 @@ inventory and affinity come from forge_platform.cpu.
 ## Collect matched reports
 
 Use the same checkout, compiler and deployment ABI for each fresh build.
-Install the Forge Platform 0.4 CPU SDK and Python package in advance.
+Install the Forge Platform 0.4.2 CPU SDK and Python package in advance.
 Set SDK and HWY to absolute installed prefixes. Highway needs a shared or
 PIC library suitable for linking into a module. Use an executable filesystem
 on Termux. Nothing is downloaded. Run on the target with Python 3.10+
@@ -166,7 +166,7 @@ to kill after one second and reaps the child. Closing again is safe.
 
 ### Batch timing and IPC overhead
 
-Forge Platform v0.4.1 WorkloadAdapter leaves preparation and cleanup to
+Forge Platform v0.4.2 WorkloadAdapter leaves preparation and cleanup to
 the caller. Its performance.benchmark API times complete actions with a
 monotonic nanosecond clock and collects trial and resource data. It exposes
 no separate primitive for nested invocation and transport intervals.
@@ -226,11 +226,18 @@ cross compilation.
 
 ## Comparative worker integration (MF-A11h.2c–2d)
 
-Only this workflow requires the Python distribution `forge-platform==0.4.1`.
-Its released callback order is part of the integration contract. The
+Only this workflow requires the Python distribution `forge-platform==0.4.2`.
+The shared version in `cmake/ForgePlatform.version` sets the native SDK
+minimum and the exact comparative Python requirement. Before starting workers,
+the controller verifies installed distribution metadata and records that value
+in schema 2’s `forge_platform` field. Offline validation requires the same
+version without importing Forge Platform. Preserve older reports as historical
+evidence and collect fresh measurements for current qualification.
+
+The released callback order is part of the integration contract. The
 standalone run.py command, worker protocol and existing report comparison
 remain independent of this version check. Use the branch's Forge Platform
-0.4 CPU SDK for SDK-enabled builds. Keep each module beside its matching
+0.4.2 CPU SDK for SDK-enabled builds. Keep each module beside its matching
 profile file and compile_commands.json in a separate single-config tree.
 
 From the repository root, given two builds from the same MathForge source
@@ -270,7 +277,7 @@ as attempts[].controller alongside their matching worker evidence.
   numbered attempt retains the entire controller AdapterResult, including
   rejected measurements. The variant key resolves to the module path.
   Use complete and retries_used directly. A retry does not erase a rejection.
-- In 0.4.1 each adapter check opens a callback group. The engine invokes
+- In 0.4.2 each adapter check opens a callback group. The engine invokes
   the action once per configured warmup followed by one measured invocation.
   The controller joins groups in observed order to the returned results,
   checking variant, parity, unit, configuration and trial count. A thermal

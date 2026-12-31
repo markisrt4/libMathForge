@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Optional argument: installed native ForgePlatform 0.4 prefix.
+# Optional argument: installed native ForgePlatform 0.4.2 prefix.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 work="$(mktemp -d "${TMPDIR:-/tmp}/mathforge-profiles.XXXXXXXX")"
