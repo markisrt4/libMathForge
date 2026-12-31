@@ -346,11 +346,13 @@ Operator-supplied measurements from the numerical acceleration expansion
 branch on 2026-12-31. Ubuntu 24.04.5 x86-64 ran in a VMware guest on an
 Intel Core Ultra 5 245HX with GCC 13.3.0 and Highway 1.0.7. Android
 AArch64 ran under Termux on a Samsung Galaxy S26 Ultra with Clang 21.1.8
-and Highway 1.4.0. Both used Forge Platform 0.4.1.
+and Highway 1.4.0. Raspberry Pi 5 ran Debian 13.7 AArch64 on four
+Cortex-A76 cores at up to 2.4 GHz with GCC 14.2.0 and Highway 1.2.0.
+All three used Forge Platform 0.4.1.
 
 The comparative runs used 65,536 items, 32 passes, three warmups and
 15 measured repetitions per profile and workload. Each platform reported
-225 accepted measurements and zero rejected measurements. Native rates
+225 accepted measurements and zero rejected measurements (675 total). Native rates
 include the ctypes call boundary. Values below are median millions of
 input items per second, rounded.
 
@@ -366,6 +368,11 @@ input items per second, rounded.
 | Android | Rotation | 287.77 | 288.13 | 287.45 |
 | Android | Covariance | 220.21 | 218.73 | 219.05 |
 | Android | Mercator | 10.917 | 10.919 | 10.910 |
+| Pi 5 | Scan | 1872.15 | 1877.18 | 1574.97 |
+| Pi 5 | Summary | 6.687 | 6.733 | 6.665 |
+| Pi 5 | Rotation | 70.022 | 70.737 | 69.934 |
+| Pi 5 | Covariance | 105.083 | 104.774 | 105.229 |
+| Pi 5 | Mercator | 6.512 | 6.549 | 6.562 |
 
 Ubuntu AVX2 scan improved 59.40% over portable. Android auto-vectorized
 scan improved 37.45%, and default Highway SVE2_128 improved 18.55%.
@@ -392,6 +399,37 @@ imply that the double-precision scan uses BF16 arithmetic. These standalone
 rates have a different timing boundary from the comparative worker rates
 and must not be combined into a portable-relative speedup.
 
+### Raspberry Pi 5 findings
+
+The default Highway NEON scan was 15.87% below portable, while
+auto-vectorized was 0.27% above portable. Scan native MAD was 6.12,
+1.90 and 5.69 million items/s for portable, auto-vectorized and
+runtime-dispatch respectively. Other workloads stayed within 1.03%
+of portable. The portable backend label does not exclude compiler
+vectorization. The cause of the NEON regression is not established.
+
+Separate standalone scan measurements (billions of items/s):
+
+| Selection | 4097 items | 65536 items |
+| --- | ---: | ---: |
+| Default (NEON) | 1.333 | 1.536 |
+| NEON | 1.335 | 1.533 |
+| NEON_WITHOUT_AES | 1.335 | 1.542 |
+
+All 18 reported standalone workload/target/size parity records passed.
+The operator reported 52.7 degrees Celsius and throttled=0x0 both
+at preflight and result retrieval. These snapshots do not establish
+continuous thermal or frequency stability.
+
+Evidence directory: /tmp/mathforge-pi5.o2rnLFos. The operator reported
+the following SHA-256 module fingerprints:
+
+| Profile | SHA-256 |
+| --- | --- |
+| Portable | e909ad569248c9d888cd8d64d2cd0527ac36cc9d1d44b4bbaec335f99a2494da |
+| Auto-vectorized | 2a600f6605d71fc2a25610896174867826b10fc0fca07d8c2f6334ad7f221646 |
+| Runtime-dispatch | 52078b0a66eb8deb435e1c0119e9402bbca2d028a7da1e804356b83c1a446aa6 |
+
 ### Qualification limits
 
 The tables summarize operator-reported results rather than archived raw
@@ -399,6 +437,6 @@ reports in this repository. Exact Android build revision, worker placement,
 thermal stability and forced-target affinity evidence have not been
 independently verified here. Ubuntu ran in a virtual machine. The results
 do not establish statistical significance or a universal ISA preference.
-Raspberry Pi 4/5 measurements, SME kernel acceleration and intelligent
+Raspberry Pi 4 measurements, SME kernel acceleration and intelligent
 per-kernel dispatch remain deferred. Production dispatch is unchanged.
 Native SDK and Python release qualification are separate gates.
