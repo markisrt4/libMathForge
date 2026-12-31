@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.1 (unreleased)
+## 0.3.1 - 2026-12-31
 
 - Adopt Forge Platform 0.4 CPU SDK profiles while retaining standalone
   portable builds and strict floating-point settings.

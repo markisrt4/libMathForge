@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "mathforge"
-version = "0.3.0"
+version = "0.3.1"
 description = "Native mathematical infrastructure for the TechForge ecosystem"
 requires-python = ">=3.12"
 license = {text = "MIT"}
