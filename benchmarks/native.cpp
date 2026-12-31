@@ -1,5 +1,5 @@
 // Single-threaded, build-only ABI for the Forge Platform measurement driver.
-#include "finite_scan.hpp"
+#include "scan_selector.hpp"
 #include "mathforge/geodesy/mercator.hpp"
 #include "mathforge/statistics/covariance3.hpp"
 #include "mathforge/statistics/descriptive.hpp"
@@ -12,9 +12,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#ifdef MATHFORGE_BENCH_HIGHWAY
-#include <hwy/targets.h>
-#endif
 
 namespace {
 using namespace mathforge;
@@ -25,6 +22,29 @@ std::vector<GeodeticPoint> points;
 const Quaternion rotation{1, 0, 0, 1};
 const Covariance3 covariance{2, 3, 4, 1, 0, 0};
 volatile double sink;
+using detail::ScanImplementation;
+struct Candidate {
+    const char* name;
+    ScanImplementation implementation;
+};
+constexpr Candidate candidates[] = {
+    {"scalar", ScanImplementation::portable},
+    {"AVX2", ScanImplementation::avx2},
+    {"NEON_WITHOUT_AES", ScanImplementation::neon_without_aes},
+};
+const Candidate* requested = nullptr;
+
+detail::ScanExecution execute_scan() {
+    if (requested) {
+        return detail::scan_finite_report(samples,
+            {requested->implementation, detail::ScanPolicyStatus::matched});
+    }
+    return detail::scan_finite_automatic_report(samples);
+}
+
+bool actual_matches(const detail::ScanExecution& execution) {
+    return !requested || std::string_view(execution.result.target) == requested->name;
+}
 
 bool near(double actual, double expected) {
     return std::isfinite(actual) && std::abs(actual - expected) <= 1e-12;
@@ -66,42 +86,43 @@ extern "C" bool mf_prepare(std::size_t size) noexcept {
 extern "C" const char* mf_targets() {
     static std::string names;
     names.clear();
-#ifdef MATHFORGE_BENCH_HIGHWAY
-    for (const auto target : hwy::SupportedAndGeneratedTargets()) {
-        names += hwy::TargetName(target);
-        names += ' ';
+    const auto* previous = requested;
+    for (const auto& candidate : candidates) {
+        requested = &candidate;
+        if (actual_matches(execute_scan())) {
+            names += candidate.name;
+            names += ' ';
+        }
     }
-#endif
+    requested = previous;
     return names.c_str();
 }
 
 extern "C" bool mf_select(const char* name) {
-#ifdef MATHFORGE_BENCH_HIGHWAY
-    // Remove the previous benchmark-only mask before checking real support.
-    hwy::SetSupportedTargetsForTest(0);
-    if (*name) {
-        for (const auto target : hwy::SupportedAndGeneratedTargets()) {
-            if (std::string_view(name) == hwy::TargetName(target)) {
-                hwy::SetSupportedTargetsForTest(target);
-                return true;
-            }
-        }
-        return false;
+    requested = nullptr;
+    if (!*name) {
+        return true;
     }
-#endif
-    return !*name;
+    for (const auto& candidate : candidates) {
+        if (std::string_view(name) == candidate.name) {
+            requested = &candidate;
+            return true;
+        }
+    }
+    return false;
 }
 
 extern "C" const char* mf_backend() {
-    return mathforge::detail::scan_finite(samples).backend;
+    return execute_scan().result.backend;
 }
 
 extern "C" const char* mf_isa() {
-    return mathforge::detail::scan_finite(samples).target;
+    return execute_scan().result.target;
 }
 
 extern "C" bool mf_scan() {
-    return mathforge::detail::scan_finite(samples).finite;
+    const auto execution = execute_scan();
+    return execution.result.finite && actual_matches(execution);
 }
 
 extern "C" bool mf_summary() noexcept {
@@ -148,7 +169,9 @@ extern "C" bool mf_parity() noexcept {
         }
         const auto saved = samples.back();
         samples.back() = std::numeric_limits<double>::quiet_NaN();
-        const bool rejected = !mf_scan() && !mathforge::detail::portable_finite(samples);
+        const auto invalid = execute_scan();
+        const bool rejected = !invalid.result.finite && actual_matches(invalid) &&
+                              !mathforge::detail::portable_finite(samples);
         samples.back() = saved;
         if (!rejected || !valid_summary(mathforge::summarize(samples))) {
             return false;
