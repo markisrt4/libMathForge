@@ -11,7 +11,7 @@ inventory and affinity come from forge_platform.cpu.
 ## Collect matched reports
 
 Use the same checkout, compiler and deployment ABI for each fresh build.
-Install the Forge Platform 0.3 CPU SDK and Python package in advance.
+Install the Forge Platform 0.4 CPU SDK and Python package in advance.
 Set SDK and HWY to absolute installed prefixes. Highway needs a shared or
 PIC library suitable for linking into a module. Use an executable filesystem
 on Termux. Nothing is downloaded. Run on the target with Python 3.10+
@@ -223,3 +223,72 @@ ctest --test-dir build/workers -R '^mathforge_benchmark_' --output-on-failure --
 Repeat in a separate runtime-dispatch build with the installed SDK and
 Highway prefixes to exercise that module. No worker tests run during
 cross compilation.
+
+## Comparative worker integration (MF-A11h.2c)
+
+Only this workflow requires the Python distribution `forge-platform==0.4.1`.
+Its released callback order is part of the integration contract. The
+standalone run.py command, worker protocol and existing report comparison
+remain independent of this version check. Use the branch's Forge Platform
+0.4 CPU SDK for SDK-enabled builds. Keep each module beside its matching
+profile file and compile_commands.json in a separate single-config tree.
+
+From the repository root, given two builds from the same MathForge source
+and target ABI, collect one workload and size per invocation.
+
+```bash
+python3 benchmarks/comparative.py \
+    "$work/portable/mathforge_bench.so" "$work/runtime-dispatch/mathforge_bench.so" \
+    --workload scan --size 65536 --passes 8 --warmups 2 --repetitions 5 \
+    --max-retries 2 --cooldown-celsius 70 --cooldown-seconds 30 \
+    > "$work/scan-attempts.json"
+```
+
+Omit the temperature threshold when no thermal gate is intended. Scheduling
+is interleaved by default. Use --no-interleaved for grouped trials.
+--timeout bounds each worker request. The controller owns one persistent
+process per distinct resolved module path and closes all processes on exit,
+including partial startup failures. A complete comparison exits zero.
+Incomplete comparisons emit the raw attempts and exit one. Setup failures
+or ambiguous callback evidence abort collection without a report.
+
+### Reading attempts
+
+The private Python entry point `comparative.compare` returns the same raw
+evidence printed by the CLI. It has no final MathForge schema or speedup
+aggregation. Keep it separate from standalone reports and compare.py.
+
+- The variants map retains the build profile, compiler commands, worker PID
+  and actual default scan selection. Only scan and summary use that selection.
+  Other workload rows describe compiler baseline code. Every adapter shares
+  the workload, prepared sample count, passes, warmups and item unit.
+  One invocation accounts for size times passes input items.
+- Forge Platform owns trial ordering, cooldown, condition snapshots,
+  observer affinity validation, bounded retries and completeness. Each
+  numbered attempt retains the entire controller AdapterResult, including
+  rejected measurements. The variant key resolves to the module path.
+  Use complete and retries_used directly. A retry does not erase a rejection.
+- In 0.4.1 each adapter check opens a callback group. The engine invokes
+  the action once per configured warmup followed by one measured invocation.
+  The controller joins groups in observed order to the returned results,
+  checking variant, parity, unit, configuration and trial count. A thermal
+  rejection happens before the check and consumes no group. Worker evidence
+  is null in that case. A parity or placement rejection can have a check
+  with no batch. Failed actions retain their phase and any completed calls.
+  Only measured contains the timed batch. Warmup records stay separate.
+- Controller elapsed time includes the call into the worker client and
+  evidence bookkeeping. The process sampler observes the controller alone.
+  Context affinity describes the observer. No worker CPU is requested or
+  confirmed, and worker_placement remains null. Use the worker's native
+  interval for the batch boundary described above. No worker resource or
+  placement inference follows from controller observations.
+
+### Integration regression
+
+With the exact Python package installed, run
+`python3 benchmarks/test_comparative.py`. The tests use the shared scheduler
+and callable measurement loop with deterministic workers, clock and
+observer inputs. They require no compiled modules. The native CTest entry
+mathforge_benchmark_comparative uses the configured Python interpreter
+and skips with code 77 if the exact distribution is absent. A skip leaves
+comparative integration unqualified.

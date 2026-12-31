@@ -11,6 +11,13 @@ import comparative as subject
 
 
 class ComparativeTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            subject.platform_api()
+        except RuntimeError as error:
+            raise unittest.SkipTest(str(error)) from error
+
     def setUp(self):
         from forge_platform.performance import adapters, comparative
         from forge_platform.performance.benchmark import benchmark
@@ -152,6 +159,19 @@ class ComparativeTest(unittest.TestCase):
         with self.assertRaises(OSError):
             self.compare()
         self.assertEqual(self.closed, [self.modules[0].resolve()])
+
+    def test_unequal_work_aborts_comparison(self):
+        original = self.factory.side_effect
+
+        def wrong_size(path, **kwargs):
+            client = original(path, **kwargs)
+            client.batch.side_effect = [{"processed_items": 20}]
+            return client
+
+        self.factory.side_effect = wrong_size
+        with self.assertRaisesRegex(RuntimeError, "Inconsistent native work units"):
+            self.compare(repetitions=1)
+        self.assertEqual(len(self.closed), 2)
 
     def test_failure_releases_all_workers(self):
         self.sampler.side_effect = RuntimeError("broken sampler")
