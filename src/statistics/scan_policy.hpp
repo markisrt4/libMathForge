@@ -43,6 +43,9 @@ struct ScanPreference {
     ScanPolicyStatus status;
 };
 
+/// Execute a preference with fresh platform and backend eligibility checks.
+ScanResult scan_finite_preferred(std::span<const double> samples, ScanPreference preference);
+
 /// Match immutable preferences only; this does not authorize ISA execution.
 [[nodiscard]] inline ScanPreference
 match_scan_policy(const ScanPolicyIdentity& identity, std::size_t size,
