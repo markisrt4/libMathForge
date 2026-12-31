@@ -102,20 +102,60 @@ quality-native-fllc7tfp.log. Raw logs are not archived in this repository.
 
 ### Ubuntu x86-64
 
-The earlier strict comparative regression run passed all five benchmark
-CTest entries, including independent native comparative builds.
-The full comparative performance run reported 225 accepted measurements
-and zero rejections. See [performance evidence](benchmarks.md).
-These results are not a substitute for final SDK and wheel qualification
-on the release candidate.
+Operator-reported development qualification, 2026-12-31, on Ubuntu
+24.04.5 in a VMware guest. Comparative builds used GCC 13.3.0,
+Highway 1.0.7 and Forge Platform 0.4.1. All seven profile, SDK and
+Python gates passed; portable and accelerated Python 3.12 wheel
+validation each reported ten passing tests and strict typing checks.
+SDK evidence: mathforge-final.wutFiets (reported log tails).
 
-### Raspberry Pi
+Native quality passed with warnings, exit zero, in 102.30 seconds.
+Both compiler variants passed 34 CTest executions each and 24 static
+analysis executions each. Native documentation remained a warning.
+Diagnostic: quality-native-emv2q3rw.log.
 
-Pi 5 native qualification is pending. Record its OS, compiler, Python ABI,
-Highway version, actual ISA, thermal and throttling observations, native
-parity, SDK and wheel results separately from Android. Use the same
-comparative workload parameters as the existing measurements.
+### Raspberry Pi 5 ARM64
+
+Operator-reported development qualification, 2026-12-31, on Debian
+13.7, Cortex-A76, GCC 14.2.0, Clang 19.1.7, Python 3.13.5,
+Forge Platform 0.4.1 and Highway 1.2.0. Comparative performance
+builds used GCC, not Clang; Highway selected NEON.
+
+All seven profile, SDK and Python gates passed, exit zero.
+Evidence: mathforge-final.EDaqjluG. Temperature was 52.1 C before
+and 57.1 C after SDK qualification, with throttle flags 0x0 at both
+observations. These are endpoint observations, not continuous monitoring.
+
+Native quality passed with warnings, exit zero, in 291.15 seconds.
+Both compiler variants passed 34 CTest executions each and 24 static
+analysis executions each. Native documentation remained a warning.
+Diagnostic: quality-native-s1ud5mc5.log. A temporary writable ccache
+directory resolved the initial cache permission failure; all 52
+cacheable calls were misses in the fresh cache. The working tree was
+reported clean. Installed Forge CI 0.12.13 differed from the 0.12.12
+repository pin; reconcile before release certification.
+
 Pi 4 qualification remains deferred.
+
+### Development qualification summary
+
+| Gate | Ubuntu | Termux | Pi 5 |
+| --- | --- | --- | --- |
+| Profile, SDK and Python gates | 7/7 | 7/7 | 7/7 |
+| Native CTest executions | 68/68 | 34/34 | 68/68 |
+| Static analysis executions | 48/48 | 24/24 | 48/48 |
+| Comparative measurements accepted | 225/225 | 225/225 | 225/225 |
+| Native quality | PASS with warnings | PASS with warnings | PASS with warnings |
+
+The combined evidence covers 21 profile, SDK and Python gates, 170
+native test executions, 120 static analysis executions and 675 accepted
+comparative measurements with zero rejections. Counts represent
+executions, not distinct tests. See [performance evidence](benchmarks.md).
+Pi 5 Highway scan throughput was 15.87% below portable; no matched
+pre-migration downstream comparison or Clang performance comparison
+has been performed. Raw reports are not archived here, and the exact
+Ubuntu and Pi 5 qualification revisions were not captured in the
+reported summaries.
 
 ### Release boundary
 
