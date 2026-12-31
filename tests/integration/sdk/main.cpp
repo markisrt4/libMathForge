@@ -1,11 +1,11 @@
+#include "mathforge/core/angles.hpp"
+#include "mathforge/core/version.hpp"
+#include "mathforge/geodesy/bounds.hpp"
 #include "mathforge/geodesy/mercator.hpp"
 #include "mathforge/geodesy/segment.hpp"
-#include "mathforge/statistics/descriptive.hpp"
-#include "mathforge/core/angles.hpp"
-#include "mathforge/geodesy/bounds.hpp"
-#include "mathforge/core/version.hpp"
 #include "mathforge/geodesy/spherical.hpp"
 #include "mathforge/kinematics/angular_motion.hpp"
+#include "mathforge/statistics/descriptive.hpp"
 #include "mathforge/statistics/uncertainty.hpp"
 
 int main() {

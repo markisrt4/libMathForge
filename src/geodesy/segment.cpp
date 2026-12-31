@@ -14,7 +14,8 @@ namespace {
 // so the small tangent components do not come from subtracting two large terms.
 Vector3 relative(GeodeticPoint p, GeodeticPoint origin) {
     const bool polar = std::abs(origin.latitude_rad) == half_pi;
-    const double lon = polar ? p.longitude_rad : remainder_angle(p.longitude_rad - origin.longitude_rad);
+    const double lon =
+        polar ? p.longitude_rad : remainder_angle(p.longitude_rad - origin.longitude_rad);
     const bool opposite = std::abs(lon) > half_pi;
     const double a = opposite ? std::copysign(pi - std::abs(lon), lon) : lon;
     const double lat = p.latitude_rad + (opposite ? origin.latitude_rad : -origin.latitude_rad);
@@ -27,13 +28,10 @@ Vector3 relative(GeodeticPoint p, GeodeticPoint origin) {
     const double shift = 2 * c * half * half;
     const double up = std::cos(lat) - shift * std::cos(origin.latitude_rad);
     const double north = shift * std::sin(origin.latitude_rad);
-    return {opposite ? -up : up, c * std::sin(a),
-            std::sin(lat) + (opposite ? -north : north)};
+    return {opposite ? -up : up, c * std::sin(a), std::sin(lat) + (opposite ? -north : north)};
 }
 
-double angle(Vector3 v) {
-    return std::atan2(std::hypot(v.y, v.z), v.x);
-}
+double angle(Vector3 v) { return std::atan2(std::hypot(v.y, v.z), v.x); }
 } // namespace
 
 double segment_distance_m(GeodeticPoint point, GeodeticPoint first, GeodeticPoint second,
