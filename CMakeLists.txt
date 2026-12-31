@@ -98,6 +98,19 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/MathForgeConfig.cmake"
     "${CMAKE_CURRENT_BINARY_DIR}/MathForgeConfigVersion.cmake" DESTINATION "${package_dir}")
 
 option(MATHFORGE_BUILD_BENCHMARKS "Build the local native measurement module" OFF)
+option(MATHFORGE_REQUIRE_COMPARATIVE_TESTS "Require comparative benchmark qualification" OFF)
+if(MATHFORGE_REQUIRE_COMPARATIVE_TESTS)
+    if(NOT MATHFORGE_BUILD_BENCHMARKS OR NOT BUILD_TESTING OR CMAKE_CROSSCOMPILING OR NOT UNIX)
+        message(FATAL_ERROR "Comparative qualification requires native UNIX benchmark testing")
+    endif()
+    find_package(Python 3.10 REQUIRED COMPONENTS Interpreter)
+    execute_process(COMMAND "${Python_EXECUTABLE}" -c
+        "from importlib.metadata import version; import sys; sys.exit(version('forge-platform') != '0.4.1')"
+        RESULT_VARIABLE comparative_dependency OUTPUT_QUIET ERROR_QUIET)
+    if(NOT "${comparative_dependency}" STREQUAL "0")
+        message(FATAL_ERROR "Comparative qualification requires forge-platform==0.4.1 in ${Python_EXECUTABLE}")
+    endif()
+endif()
 if(MATHFORGE_BUILD_BENCHMARKS)
     add_library(mathforge_bench MODULE benchmarks/native.cpp)
     target_include_directories(mathforge_bench PRIVATE src/statistics)
@@ -119,7 +132,9 @@ if(MATHFORGE_BUILD_BENCHMARKS)
                 set_tests_properties(mathforge_benchmark_workers PROPERTIES TIMEOUT 120)
                 add_test(NAME mathforge_benchmark_comparative
                     COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/test_comparative.py")
-                set_tests_properties(mathforge_benchmark_comparative PROPERTIES SKIP_RETURN_CODE 77)
+                if(NOT MATHFORGE_REQUIRE_COMPARATIVE_TESTS)
+                    set_tests_properties(mathforge_benchmark_comparative PROPERTIES SKIP_RETURN_CODE 77)
+                endif()
             endif()
             add_test(NAME mathforge_benchmark_parity
                 COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/run.py"
