@@ -133,6 +133,14 @@ class LifecycleTest(unittest.TestCase):
             with self.assertRaises(WorkerError):
                 client.prepare(1)
 
+    def test_uncorrelated_reply_retires_worker(self):
+        with Worker(MODULE) as client:
+            stale = {"version": 1, "id": 1, "result": {}}
+            with patch.object(client, "_exchange", return_value=stale):
+                with self.assertRaises(WorkerError):
+                    client.prepare(2)
+            self.assertIsNotNone(client.process.returncode)
+
     def test_abrupt_exit(self):
         with Worker(MODULE) as client:
             client.process.kill()

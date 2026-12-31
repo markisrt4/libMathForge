@@ -107,3 +107,83 @@ placement. Keep Pi 4, x86-64 and Android/Termux results separate. No
 crossover size, preferred backend or speedup has been established. SLEEF
 remains comparison-only. SME, intelligent backend selection and further
 kernel optimization are deferred.
+
+## Private persistent workers (MF-A11h.2a)
+
+The standalone run.py CLI and its report remain unchanged. For repeated
+requests against trusted local builds, use one Worker context per module.
+Each context starts a new Python interpreter on Linux or Termux and loads
+one library with run.load_module. Only the child touches its native buffers
+and Highway selection mask. Process separation does not sandbox native code.
+The owner issues one synchronous request at a time.
+
+From the repository root with a built module, an untimed example is
+
+```python
+from benchmarks.worker_client import Worker
+
+with Worker("build/release/mathforge_bench.so", timeout=30) as worker:
+    print(worker.info)
+    worker.prepare(257)
+    print(worker.select())  # default target
+    worker.parity()
+    worker.batch("scan", 2)
+    worker.reset()
+```
+
+The private channel is an inherited Unix socket pair. Each frame is a
+UTF-8 JSON object followed by LF, limited to 16384 bytes including LF.
+The parent assigns increasing positive request IDs. For example,
+
+```json
+{"version":1,"id":2,"op":"prepare","args":{"size":257}}
+{"version":1,"id":2,"result":{"size":257}}
+{"version":1,"id":3,"op":"batch","args":{"workload":"scan","passes":2}}
+{"version":1,"id":3,"error":"parity required"}
+```
+
+Replies contain either result or error. Invalid input without a usable ID
+receives a null ID. Native stdout is discarded and stderr is inherited.
+
+| Operation | Arguments | State and result |
+| --- | --- | --- |
+| initialize | module path | Once per process. Returns pid, targets and workloads. |
+| prepare | size, integer 1–1048576 | Allocates inputs. Every attempt clears parity. |
+| select | target string | Requires preparation. Empty selects the default. Clears parity and returns backend and actual ISA. Unsupported native selection or ISA mismatch resets preparation. |
+| parity | none | Requires preparation. Checks the complete native fixture. Only success enables batches. |
+| batch | workload name and integer passes 1–65536 | Requires parity. Uses the shared workload index. Native failure clears parity. |
+| reset | none | Restores the default target and clears preparation and parity. The library stays loaded. |
+| shutdown | none | Acknowledges, restores the default mask and exits. |
+
+The owner raises RequestError for rejected commands. Correct the request or
+prepare and verify again. A deadline expiry raises TimeoutError. EOF, broken
+transport or an invalid reply raises WorkerError. These failures retire the
+worker without replay. The deadline covers the send and complete reply,
+including initialization, with a 30 second default and a 3600 second cap.
+Use a context manager or close explicitly. Normal close waits up to one
+second for exit after acknowledgment. Cleanup escalates from termination
+to kill after one second and reaps the child. Closing again is safe.
+
+Forge Platform v0.4.1 WorkloadAdapter leaves preparation and cleanup to
+the caller. This layer supplies only lifecycle and correctness operations.
+It does not schedule comparisons, time native work, estimate IPC costs or
+produce comparative reports.
+
+### Maintainer validation
+
+Use a native checkout with Python 3.10+, CMake and GoogleTest. The worker
+tests use only the Python standard library and the built module. Running
+`python3 benchmarks/test_worker.py` alone exercises the protocol with a
+stand-in ABI and skips the process tests. To include real native workers
+and the existing standalone regression checks, run
+
+```bash
+cmake -S . -B build/workers -DCMAKE_BUILD_TYPE=Release \
+    -DBUILD_TESTING=ON -DMATHFORGE_BUILD_BENCHMARKS=ON
+cmake --build build/workers --target mathforge_bench --parallel 2
+ctest --test-dir build/workers -R '^mathforge_benchmark_' --output-on-failure --no-tests=error
+```
+
+Repeat in a separate runtime-dispatch build with the installed SDK and
+Highway prefixes to exercise that module. No worker tests run during
+cross compilation.

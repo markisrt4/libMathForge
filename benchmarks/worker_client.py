@@ -83,7 +83,10 @@ class Worker:
                 raise RequestError(response["error"])
             if response.keys() != {"id", "version", "result"} or not isinstance(response["result"], dict):
                 raise WorkerError("invalid response payload")
-            return response["result"]
+            result = response["result"]
+            if op == "parity" and result.get("parity") is not True:
+                raise WorkerError("invalid parity response")
+            return result
         except RequestError:
             raise
         except TimeoutError as error:
@@ -135,6 +138,8 @@ class Worker:
             self._request("shutdown")
         finally:
             self._reap(graceful=True)
+        if self.process.returncode != 0:
+            raise WorkerError(f"worker shutdown failed with status {self.process.returncode}")
 
     def __enter__(self):
         return self
