@@ -79,7 +79,7 @@ function(mathforge_configure_acceleration)
                     set(highway_version unknown)
                 endif()
                 set(MathForge_NEEDS_HIGHWAY ON PARENT_SCOPE)
-                target_link_libraries(mathforge_statistics PRIVATE hwy::hwy)
+                target_link_libraries(mathforge_statistics PRIVATE hwy::hwy ForgePlatform::CPU)
                 target_compile_definitions(mathforge_statistics PRIVATE MATHFORGE_USE_HIGHWAY=1)
                 # foreach_target.h re-includes this translation unit per target.
                 target_include_directories(mathforge_statistics PRIVATE
