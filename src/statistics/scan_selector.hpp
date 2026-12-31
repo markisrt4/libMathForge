@@ -17,6 +17,15 @@ struct ScanSelection {
     ScanSelectionStatus status;
 };
 
+/// Result of one guarded invocation, including the decision and actual backend.
+struct ScanExecution {
+    ScanPreference preference;
+    ScanSelection selection;
+    ScanResult result;
+};
+
+ScanExecution scan_finite_report(std::span<const double> samples, ScanPreference preference);
+
 /// Resolve a preference using independent, current execution evidence.
 /// Predicates must not mutate affinity, vector length or target overrides.
 /// The result is valid only within the execution scope of these checks.
