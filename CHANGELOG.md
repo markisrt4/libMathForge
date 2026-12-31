@@ -25,8 +25,14 @@
   remain nonblocking.
 - Record Pi 5 Highway NEON scan throughput 15.87% below portable,
   with all 18 reported standalone parity records passing.
-- Raspberry Pi 5 SDK and wheel qualification is pending. Pi 4, SME kernel acceleration
-  and intelligent per-kernel dispatch remain deferred.
+- Complete all 21 profile, SDK and Python development qualification gates
+  across Ubuntu, Termux and Pi 5, with 170 passing native test executions
+  and 120 passing static analysis executions. Native documentation warnings
+  remain nonblocking. Formal release certification is pending.
+- Pi 5 performance measurements used GCC 14.2.0; Clang performance and
+  matched pre-migration downstream comparisons remain unmeasured.
+- Pi 4, SME kernel acceleration and intelligent per-kernel dispatch remain
+  deferred.
 
 See [performance evidence](docs/benchmarks.md) and
 [SDK qualification](docs/sdk-qualification.md).
