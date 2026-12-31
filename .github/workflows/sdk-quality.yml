@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install native tools
-        run: sudo apt-get update && sudo apt-get install -y cmake g++ libgtest-dev
+        run: sudo apt-get update && sudo apt-get install -y cmake g++ libgtest-dev libhwy-dev
       - name: Native regression
         run: |
           cmake -S . -B "$RUNNER_TEMP/native" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DMATHFORGE_PROFILE=portable -DMATHFORGE_PLATFORM=OFF -DMATHFORGE_HIGHWAY=OFF
