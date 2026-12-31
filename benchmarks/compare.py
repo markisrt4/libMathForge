@@ -6,19 +6,24 @@ from pathlib import Path
 from statistics import median
 
 if __package__:
-    from .reporting import build_key, portable, summarize
+    from .reporting import build_key, portable, positive, summarize
 else:
-    from reporting import build_key, portable, summarize
+    from reporting import build_key, portable, positive, summarize
 
 
 def rate(row):
     """Reject invalid evidence instead of treating failed trials as zero."""
     trials = row["measurement"]["trials"]
-    if not row["parity"] or row["affinity_before"] != row["affinity_after"]:
+    affinity = row["affinity_before"]
+    if (row["parity"] is not True or not affinity or affinity != row["affinity_after"]
+            or any(type(cpu) is not int or cpu < 0 for cpu in affinity)
+            or len(set(affinity)) != len(affinity)):
         raise ValueError("Failed parity or changed affinity")
-    if not trials or any(t["returncode"] or not t["units_per_second"] for t in trials):
+    repetitions = row["measurement"]["config"]["repetitions"]
+    if (type(repetitions) is not int or repetitions <= 0 or len(trials) != repetitions
+            or any(t["returncode"] not in (None, 0) for t in trials)):
         raise ValueError("Missing or failed trial")
-    return median(t["units_per_second"] for t in trials)
+    return median(positive(t["units_per_second"]) for t in trials)
 
 
 def key(row):
@@ -35,7 +40,14 @@ def compare(reference, candidate):
         raise ValueError("First report must be portable")
     if reference["cpu"] != candidate["cpu"] or build_key(base) != build_key(profile):
         raise ValueError("Different CPU, compiler, target or configuration")
-    rates = {key(row): rate(row) for row in reference["records"] if row["selection"] == "default"}
+    rates = {}
+    for row in reference["records"]:
+        if row.get("selection") != "default" or "skipped" in row:
+            continue
+        identity = key(row)
+        if identity in rates:
+            raise ValueError("Duplicate portable baseline")
+        rates[identity] = rate(row)
     for row in candidate["records"]:
         if "skipped" in row:
             continue
