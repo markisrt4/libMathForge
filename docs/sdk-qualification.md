@@ -70,3 +70,55 @@ Record the revision, OS/ABI, compiler, dependency versions, commands and
 exit statuses. Keep native execution, cross-linking and wheel results
 separate. The historical 0.2.0 qualification predates these changes.
 See [wheel details](python.md) and [performance evidence](benchmarks.md).
+
+## v0.3.1 qualification record (MF-A11i)
+
+### Android ARM64 / Termux
+
+Operator-reported qualification at clean revision
+`2f3c68848a639b79346555a0e6ffdbea6d935046`, 2026-12-31.
+The target was a Samsung Galaxy S26 Ultra with Clang 21.1.8,
+Forge Platform 0.4.1 and Highway 1.4.0.
+
+| Gate | Result |
+| --- | --- |
+| Compiler profile validation | PASS |
+| Standalone portable SDK | PASS |
+| Runtime-dispatch fallback SDK | PASS |
+| Forge Platform SDK integration | PASS |
+| Highway SDK integration | PASS |
+| Portable Python wheel validation | PASS |
+| Accelerated Python wheel validation | PASS |
+| Native naming and formatting | PASS |
+| Native build and static analysis | PASS |
+| Native CTest | 34 passed, zero failed, skipped or disabled |
+| Native documentation | WARN: 167 incomplete declarations, zero diagnostic lines |
+
+Forge CI reported qualification passed, exit code zero, with four passing
+stages and one warning. The native matrix executed one variant.
+The operator retained the seven validation logs under the temporary
+directory mathforge-final.jkdp8OvV and the native quality diagnostic
+quality-native-fllc7tfp.log. Raw logs are not archived in this repository.
+
+### Ubuntu x86-64
+
+The earlier strict comparative regression run passed all five benchmark
+CTest entries, including independent native comparative builds.
+The full comparative performance run reported 225 accepted measurements
+and zero rejections. See [performance evidence](benchmarks.md).
+These results are not a substitute for final SDK and wheel qualification
+on the release candidate.
+
+### Raspberry Pi
+
+Pi 5 native qualification is pending. Record its OS, compiler, Python ABI,
+Highway version, actual ISA, thermal and throttling observations, native
+parity, SDK and wheel results separately from Android. Use the same
+comparative workload parameters as the existing measurements.
+Pi 4 qualification remains deferred.
+
+### Release boundary
+
+This record describes development-branch evidence, not certification of
+a published 0.3.1 artifact. Reconcile the release branch and qualify the
+final versioned candidate before publication.
