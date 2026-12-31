@@ -39,6 +39,28 @@ class ComparisonTest(unittest.TestCase):
                 candidate["records"][0][field] = value
                 list(compare(self.base, candidate))
 
+    def test_reject_invalid_rates_and_trial_counts(self):
+        for value in (-1, 0, float("nan"), float("inf"), True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                candidate = copy.deepcopy(self.candidate)
+                candidate["records"][0]["measurement"]["trials"][0]["units_per_second"] = value
+                list(compare(self.base, candidate))
+        self.row["measurement"]["trials"].pop()
+        with self.assertRaises(ValueError):
+            list(compare(self.base, self.candidate))
+
+    def test_reject_unknown_or_invalid_affinity(self):
+        for affinity in (None, [], [-1], [True], [3, 3]):
+            with self.subTest(affinity=affinity), self.assertRaises(ValueError):
+                candidate = copy.deepcopy(self.candidate)
+                candidate["records"][0].update(affinity_before=affinity, affinity_after=affinity)
+                list(compare(self.base, candidate))
+
+    def test_reject_duplicate_baseline(self):
+        self.base["records"].append(copy.deepcopy(self.base["records"][0]))
+        with self.assertRaisesRegex(ValueError, "Duplicate portable baseline"):
+            list(compare(self.base, self.candidate))
+
 
 class SchemaTwoTest(unittest.TestCase):
     def setUp(self):
