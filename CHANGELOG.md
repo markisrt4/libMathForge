@@ -1,6 +1,35 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.1 (unreleased)
+
+- Adopt Forge Platform 0.4 CPU SDK profiles while retaining standalone
+  portable builds and strict floating-point settings.
+- Provision Highway host dependencies on Debian-family Linux and Termux.
+- Add isolated persistent benchmark workers and comparative scheduling
+  through Forge Platform 0.4.1, with native and round-trip timing,
+  parity checks, rejection evidence and offline report validation.
+- Add strict comparative regression qualification and independent native
+  build comparisons.
+- Record 450 accepted comparative measurements across Ubuntu x86-64 and
+  Android ARM64, with zero rejected measurements.
+- Measure finite scan improvements of 59.40% with Ubuntu AVX2 and
+  37.45% with Android compiler optimization over their portable baselines.
+  Android default Highway SVE2_128 improves 18.55%.
+- Record Android forced-target NEON throughput of approximately 2.66 times
+  default SVE2 throughput in the separate standalone scan benchmark.
+  Production target selection remains unchanged.
+- Document the observed Ubuntu runtime-dispatch rotation regression
+  (13.80% below portable) and benchmark qualification limits.
+- Pass all seven Termux profile, SDK and Python qualification gates and
+  34 native unit tests at revision 2f3c688. Native documentation warnings
+  remain nonblocking.
+- Raspberry Pi 5 qualification is pending. Pi 4, SME kernel acceleration
+  and intelligent per-kernel dispatch remain deferred.
+
+See [performance evidence](docs/benchmarks.md) and
+[SDK qualification](docs/sdk-qualification.md).
+
+## 0.3.0 - 2026-12-31
 
 - Keep standalone portable builds as the default. Optionally use Forge Platform
   0.3 CPU profiles for compiler optimization, diagnostics and dispatch builds.
