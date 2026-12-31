@@ -34,6 +34,7 @@ class ComparativeTest(unittest.TestCase):
             instance = Mock(info={"pid": 10 + len(self.workers)})
             instance.__enter__ = Mock(return_value=instance)
             instance.__exit__ = Mock(side_effect=lambda *_: self.closed.append(path))
+            instance.size = 7
             instance.parity.return_value = True
             instance.select.return_value = {"backend": "highway", "isa": "NEON"} if self.workers else {
                 "backend": "portable", "isa": "scalar"}

@@ -51,6 +51,7 @@ class Invocation:
                 raise
             parity = False
         self.current = {"variant": self.variant, "parity": parity, "warmups": [],
+                        "size": self.worker.size, "passes": self.passes,
                         "measured": None, "failure": None}
         self.log.append(self.current)
         return parity
@@ -149,7 +150,10 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
                                    interleaved=interleaved, cooldown_celsius=cooldown_celsius,
                                    cooldown_seconds=cooldown_seconds, max_retries=max_retries)
         attempts = associate(report, log, config, workload)
-    return {"forge_platform": "0.4.1", "workload": workload, "size": size, "passes": passes,
+    return {"schema": 2, "schema_version": report.schema_version,
+            "forge_platform": "0.4.1", "workload": workload, "size": size, "passes": passes,
+            "trial_config": asdict(config), "interleaved": interleaved,
+            "cooldown_celsius": cooldown_celsius, "cooldown_seconds": cooldown_seconds,
             "processed_items_per_batch": size * passes, "warmups": warmups,
             "repetitions": report.repetitions, "complete": report.complete,
             "max_retries": report.max_retries, "retries_used": report.retries_used,

@@ -15,6 +15,12 @@ else:
     from worker import LIMIT, VERSION, RequestError
 
 
+def valid_batch(native, round_trip, items, expected):
+    """Apply the same interval and work checks to live and persisted evidence."""
+    return (type(round_trip) is int and type(native) is int and 0 < native <= round_trip
+            and type(items) is int and items == expected and items > 0)
+
+
 class WorkerError(RuntimeError):
     """The transport failed and the worker has been retired."""
 
@@ -116,9 +122,7 @@ class Worker:
         native = result.get("native_elapsed_ns")
         items = result.get("processed_items")
         if (result.keys() != {"native_elapsed_ns", "processed_items"}
-                or type(round_trip) is not int or type(native) is not int
-                or not 0 < native <= round_trip or type(items) is not int
-                or self.size is None or items != self.size * passes or items <= 0):
+                or self.size is None or not valid_batch(native, round_trip, items, self.size * passes)):
             raise WorkerError("invalid batch timing evidence")
         return {**result, "round_trip_elapsed_ns": round_trip,
                 "overhead_ns": round_trip - native}
