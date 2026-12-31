@@ -2,14 +2,14 @@
 
 The default `MATHFORGE_PROFILE=portable` and `MATHFORGE_PLATFORM=AUTO`
 preserve the standalone build. AUTO searches for an installed ForgePlatform
-0.3 CPU package only for other profiles. OFF always uses the standalone
+0.4 CPU package only for other profiles. OFF always uses the standalone
 baseline. ON requires the package even for portable builds. Use ON for
 comparisons so a missing package cannot silently change the experiment.
 Unknown profile names fail configuration.
 
 ## Integration audit
 
-Forge Platform v0.3.0 (ce01fab9) exports a PIC static ForgePlatform::CPU,
+Forge Platform v0.4.0 (25627fcb) exports a PIC static ForgePlatform::CPU,
 the C++ profile function forge_platform_cpu_profile_v1 and a separate
 variant helper. The Python compiler plan describes a C driver and host
 observations. MathForge consumes only the CMake C++ contract. It downloads
