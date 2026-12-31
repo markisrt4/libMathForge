@@ -38,6 +38,36 @@ HWY_AFTER_NAMESPACE();
 namespace mathforge::detail {
 HWY_EXPORT(Scan);
 
+namespace {
+using ScanFunction = ScanResult (*)(const double*, std::size_t);
+
+ScanFunction compiled_scan(ScanImplementation implementation) {
+    switch (implementation) {
+    case ScanImplementation::portable:
+        return nullptr;
+    case ScanImplementation::avx2:
+        return HWY_CHOOSE_AVX2(Scan);
+    case ScanImplementation::neon:
+        return HWY_CHOOSE_NEON(Scan);
+    case ScanImplementation::neon_without_aes:
+        return HWY_CHOOSE_NEON_WITHOUT_AES(Scan);
+    case ScanImplementation::neon_bf16:
+#ifdef HWY_CHOOSE_NEON_BF16
+        return HWY_CHOOSE_NEON_BF16(Scan);
+#else
+        return nullptr;
+#endif
+    case ScanImplementation::sve2_128:
+        return HWY_CHOOSE_SVE2_128(Scan);
+    }
+    return nullptr;
+}
+} // namespace
+
+bool scan_implementation_available(ScanImplementation implementation) {
+    return implementation == ScanImplementation::portable || compiled_scan(implementation) != nullptr;
+}
+
 ScanResult scan_finite(std::span<const double> samples) {
     return HWY_DYNAMIC_DISPATCH(Scan)(samples.data(), samples.size());
 }
@@ -45,6 +75,10 @@ ScanResult scan_finite(std::span<const double> samples) {
 #endif
 #else
 namespace mathforge::detail {
+bool scan_implementation_available(ScanImplementation implementation) {
+    return implementation == ScanImplementation::portable;
+}
+
 ScanResult scan_finite(std::span<const double> samples) {
     return {portable_finite(samples), "portable", "scalar"};
 }
