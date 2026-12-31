@@ -94,15 +94,19 @@ bool scan_implementation_available(ScanImplementation implementation) {
     return implementation == ScanImplementation::portable || compiled_scan(implementation) != nullptr;
 }
 
-ScanResult scan_finite_preferred(std::span<const double> samples, ScanPreference preference) {
+ScanExecution scan_finite_report(std::span<const double> samples, ScanPreference preference) {
     const auto decision = select_scan(preference, scan_implementation_available,
                                       platform_eligible, highway_eligible);
     if (decision.status == ScanSelectionStatus::selected) {
         if (const auto function = compiled_scan(decision.implementation)) {
-            return function(samples.data(), samples.size());
+            return {preference, decision, function(samples.data(), samples.size())};
         }
     }
-    return {portable_finite(samples), "portable", "scalar"};
+    return {preference, decision, {portable_finite(samples), "portable", "scalar"}};
+}
+
+ScanResult scan_finite_preferred(std::span<const double> samples, ScanPreference preference) {
+    return scan_finite_report(samples, preference).result;
 }
 
 ScanResult scan_finite(std::span<const double> samples) {
@@ -115,8 +119,14 @@ ScanResult scan_finite(std::span<const double> samples) {
 #else
 #include "scan_selector.hpp"
 namespace mathforge::detail {
-ScanResult scan_finite_preferred(std::span<const double> samples, ScanPreference) {
-    return {portable_finite(samples), "portable", "scalar"};
+ScanExecution scan_finite_report(std::span<const double> samples, ScanPreference preference) {
+    const auto reject = [](ScanImplementation) { return false; };
+    const auto decision = select_scan(preference, scan_implementation_available, reject, reject);
+    return {preference, decision, {portable_finite(samples), "portable", "scalar"}};
+}
+
+ScanResult scan_finite_preferred(std::span<const double> samples, ScanPreference preference) {
+    return scan_finite_report(samples, preference).result;
 }
 
 bool scan_implementation_available(ScanImplementation implementation) {
