@@ -64,6 +64,8 @@ endif()
 if(BUILD_TESTING)
     find_package(GTest CONFIG REQUIRED)
     add_executable(mathforge_core_test tests/unit/version_test.cpp tests/unit/core_math_test.cpp)
+    target_compile_definitions(mathforge_core_test PRIVATE
+        MATHFORGE_EXPECTED_VERSION="${PROJECT_VERSION}")
     target_link_libraries(mathforge_core_test PRIVATE MathForge::Core GTest::gtest_main)
     include(GoogleTest)
     gtest_discover_tests(mathforge_core_test)
