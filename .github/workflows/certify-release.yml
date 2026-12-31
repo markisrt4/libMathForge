@@ -1,0 +1,102 @@
+name: Certify product release
+run-name: Forge certification / ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      publication_run:
+        required: true
+        type: string
+      release_id:
+        required: true
+        type: string
+      provenance_sha256:
+        required: true
+        type: string
+      request_id:
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  certify:
+    name: certify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Verify published identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          VERSION: ${{ inputs.version }}
+          PUBLICATION_RUN: ${{ inputs.publication_run }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          PROVENANCE_SHA256: ${{ inputs.provenance_sha256 }}
+        run: |
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          test "$GITHUB_REF" = refs/heads/main
+          python scripts/certify_artifacts.py
+      - name: Upload verified distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-products
+          path: verified/
+          if-no-files-found: error
+  exercise:
+    needs: certify
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-products
+          path: verified
+      - name: Verify checksums and install tools
+        run: |
+          (cd verified && sha256sum --check SHA256SUMS)
+          sudo apt-get update && sudo apt-get install -y cmake g++ libgtest-dev
+      - name: Exercise published Python distributions
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          for product in "$root/verified/mathforge-$VERSION-cp312-cp312-linux_$(uname -m).whl" "$root/verified/mathforge-$VERSION.tar.gz"; do
+            envdir=$(mktemp -d "${RUNNER_TEMP}/python-sdk.XXXXXX")
+            python -m venv "$envdir"
+            "$envdir/bin/python" -m pip install "$product" pytest
+            "$envdir/bin/python" -m pip check
+            (cd "$envdir" && bin/python -I -c 'import mathforge, os; from importlib.metadata import version; assert mathforge.__version__ == version("mathforge") == os.environ["VERSION"]')
+            (cd "$envdir" && bin/python -I -m pytest "$root/tests/python")
+          done
+      - name: Build and qualify published SDK source
+        run: |
+          set -euo pipefail
+          mkdir "${RUNNER_TEMP}/sdk-source"
+          tar -xzf verified/mathforge-sdk-*.tar.gz -C "${RUNNER_TEMP}/sdk-source" --strip-components=1
+          cd "${RUNNER_TEMP}/sdk-source"
+          cmake -S . -B "${RUNNER_TEMP}/sdk-build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DMATHFORGE_PROFILE=portable -DMATHFORGE_PLATFORM=OFF -DMATHFORGE_HIGHWAY=OFF
+          cmake --build "${RUNNER_TEMP}/sdk-build" --parallel 2
+          ctest --test-dir "${RUNNER_TEMP}/sdk-build" --output-on-failure --no-tests=error
+          bash scripts/validate_sdk.sh
