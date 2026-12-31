@@ -108,7 +108,7 @@ crossover size, preferred backend or speedup has been established. SLEEF
 remains comparison-only. SME, intelligent backend selection and further
 kernel optimization are deferred.
 
-## Private persistent workers (MF-A11h.2a)
+## Private persistent workers (MF-A11h.2a–2b)
 
 The standalone run.py CLI and its report remain unchanged. For repeated
 requests against trusted local builds, use one Worker context per module.
@@ -117,7 +117,7 @@ one library with run.load_module. Only the child touches its native buffers
 and Highway selection mask. Process separation does not sandbox native code.
 The owner issues one synchronous request at a time.
 
-From the repository root with a built module, an untimed example is
+From the repository root with a built module, a single batch can be measured as follows
 
 ```python
 from benchmarks.worker_client import Worker
@@ -127,7 +127,7 @@ with Worker("build/release/mathforge_bench.so", timeout=30) as worker:
     worker.prepare(257)
     print(worker.select())  # default target
     worker.parity()
-    worker.batch("scan", 2)
+    print(worker.batch("scan", 2))
     worker.reset()
 ```
 
@@ -164,10 +164,46 @@ Use a context manager or close explicitly. Normal close waits up to one
 second for exit after acknowledgment. Cleanup escalates from termination
 to kill after one second and reaps the child. Closing again is safe.
 
+### Batch timing and IPC overhead
+
 Forge Platform v0.4.1 WorkloadAdapter leaves preparation and cleanup to
-the caller. This layer supplies only lifecycle and correctness operations.
-It does not schedule comparisons, time native work, estimate IPC costs or
-produce comparative reports.
+the caller. Its performance.benchmark API times complete actions with a
+monotonic nanosecond clock and collects trial and resource data. It exposes
+no separate primitive for nested invocation and transport intervals.
+The private protocol uses the same Python time.monotonic_ns clock at each
+boundary. No sampler, trial scheduling or schema 2 report is involved.
+
+A successful version 1 batch reply adds two integer fields to result.
+Worker.batch returns those fields plus two controller measurements.
+
+| Field | Boundary or calculation |
+| --- | --- |
+| native_elapsed_ns | Immediately before calling the bound mf_batch through immediately after its return, including ctypes and all passes |
+| processed_items | Successfully prepared sample count multiplied by requested passes |
+| round_trip_elapsed_ns | Controller time from before JSON request encoding through complete reply decoding, before response validation |
+| overhead_ns | round_trip_elapsed_ns minus native_elapsed_ns |
+
+For example, the scan above processes 514 items. Summary also counts input
+samples, even though it produces one summary per pass. Native timing excludes
+preparation, target selection, parity, workload lookup, JSON handling and
+socket traffic. Allocations internal to the measured operation still count.
+Each process subtracts its own clock readings. No absolute timestamps are
+compared across processes.
+
+Overhead includes serialization, socket transport, worker command handling,
+clock calls, scheduling delays and controller work inside the boundary.
+It cannot isolate socket latency. Both durations are elapsed wall time and
+can include preemption. Nanosecond units do not guarantee nanosecond
+resolution. Zero overhead is valid at clock resolution. Increase passes
+for very short workloads and retain both durations when interpreting results.
+
+Failed native calls and nonpositive native intervals clear parity and
+produce no measurement. The controller retires the worker for malformed
+timing fields, a count inconsistent with preparation and passes, or a
+round trip shorter than the native interval. It never clamps or retries a
+rejected duration. Use matching worker and controller revisions. Older
+callers can ignore the additional result fields, but empty legacy batch
+replies cannot supply timing evidence.
 
 ### Maintainer validation
 
