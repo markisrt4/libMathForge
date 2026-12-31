@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from time import monotonic_ns
 
 if __package__:
     from .worker import LIMIT, VERSION, RequestError
@@ -26,6 +27,7 @@ class Worker:
             raise ValueError("expected a timeout in (0, 3600] seconds")
         self.timeout = timeout
         self.sequence = 0
+        self.size = None
         self.channel, child = socket.socketpair()
         try:
             with child:
@@ -69,12 +71,14 @@ class Worker:
         if self.channel.fileno() < 0:
             raise WorkerError("worker closed")
         self.sequence += 1
+        start = monotonic_ns() if op == "batch" else None
         data = json.dumps({"version": VERSION, "id": self.sequence, "op": op,
                            "args": args}, allow_nan=False).encode() + b"\n"
         if len(data) > LIMIT:
             raise ValueError("oversized request")
         try:
             response = self._exchange(data)
+            round_trip = monotonic_ns() - start if start is not None else None
             if (not isinstance(response, dict) or type(response.get("version")) is not int
                     or response["version"] != VERSION or type(response.get("id")) is not int
                     or response["id"] != self.sequence):
@@ -86,6 +90,15 @@ class Worker:
             result = response["result"]
             if op == "parity" and result.get("parity") is not True:
                 raise WorkerError("invalid parity response")
+            if op == "prepare":
+                size = result.get("size")
+                if type(size) is not int or size != args["size"] or size <= 0:
+                    raise WorkerError("invalid prepared size")
+                self.size = size
+            elif op == "reset":
+                self.size = None
+            elif op == "batch":
+                return self._batch_result(result, round_trip, args["passes"])
             return result
         except RequestError:
             raise
@@ -99,6 +112,17 @@ class Worker:
             self._reap()
             raise
 
+    def _batch_result(self, result, round_trip, passes):
+        native = result.get("native_elapsed_ns")
+        items = result.get("processed_items")
+        if (result.keys() != {"native_elapsed_ns", "processed_items"}
+                or type(round_trip) is not int or type(native) is not int
+                or not 0 < native <= round_trip or type(items) is not int
+                or self.size is None or items != self.size * passes or items <= 0):
+            raise WorkerError("invalid batch timing evidence")
+        return {**result, "round_trip_elapsed_ns": round_trip,
+                "overhead_ns": round_trip - native}
+
     def prepare(self, size):
         return self._request("prepare", size=size)
 
@@ -109,7 +133,7 @@ class Worker:
         return self._request("parity")["parity"]
 
     def batch(self, workload, passes):
-        self._request("batch", workload=workload, passes=passes)
+        return self._request("batch", workload=workload, passes=passes)
 
     def reset(self):
         self._request("reset")

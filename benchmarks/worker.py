@@ -5,6 +5,7 @@ import os
 import socket
 import sys
 from pathlib import Path
+from time import monotonic_ns
 
 if __package__:
     from .run import MAX_PASSES, MAX_SIZE, WORKLOADS, load_module
@@ -33,12 +34,13 @@ class Session:
 
     def __init__(self):
         self.module = None
-        self.prepared = False
+        self.size = None
         self.verified = False
         self.stopped = False
 
     def reset(self):
-        self.prepared = self.verified = False
+        self.size = None
+        self.verified = False
         if self.module is not None:
             require(self.module.mf_select(b""), "target reset failed")
 
@@ -61,13 +63,14 @@ class Session:
             self.reset()
             return {}
         if op == "prepare":
-            self.prepared = self.verified = False
+            self.size = None
+            self.verified = False
             size = args.get("size")
             require(args.keys() == {"size"} and positive(size, MAX_SIZE), "invalid size")
             require(self.module.mf_prepare(size), "native preparation failed")
-            self.prepared = True
+            self.size = size
             return {"size": size}
-        require(self.prepared, "prepare first")
+        require(self.size is not None, "prepare first")
         if op == "select":
             self.verified = False
             target = args.get("target")
@@ -93,10 +96,16 @@ class Session:
             passes = args.get("passes")
             require(args.keys() == {"workload", "passes"} and workload in WORKLOADS
                     and positive(passes, MAX_PASSES), "invalid batch")
-            if not self.module.mf_batch(WORKLOADS.index(workload), passes):
-                self.verified = False
-                raise RequestError("native batch failed")
-            return {}
+            index = WORKLOADS.index(workload)
+            invoke = self.module.mf_batch
+            self.verified = False
+            start = monotonic_ns()
+            success = invoke(index, passes)
+            elapsed = monotonic_ns() - start
+            require(success, "native batch failed")
+            require(type(elapsed) is int and elapsed > 0, "invalid native duration")
+            self.verified = True
+            return {"native_elapsed_ns": elapsed, "processed_items": self.size * passes}
         raise RequestError("unknown operation")
 
 
