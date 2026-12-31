@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import worker
+import worker_client
 from run import MAX_PASSES, MAX_SIZE, WORKLOADS
 from worker_client import Worker, WorkerError
 
@@ -77,6 +78,81 @@ class ProtocolTest(unittest.TestCase):
         self.rejected_batch()
         self.native.mf_select.assert_called_with(b"")
 
+    def test_invocation_and_round_trip_boundaries(self):
+        events = []
+
+        def exchange(line):
+            events.append("request")
+            response = worker.reply(self.session, line)
+            events.append("reply")
+            return json.loads(json.dumps(response))
+
+        def tick():
+            events.append("clock")
+            return len(events) * 10
+
+        self.native.mf_batch.side_effect = lambda *_: events.append("invoke") or True
+        process = Mock(pid=os.getpid(), returncode=0)
+        with (patch.object(worker_client.subprocess, "Popen", return_value=process),
+              patch.object(Worker, "_exchange", side_effect=exchange),
+              patch.object(worker, "monotonic_ns", side_effect=tick),
+              patch.object(worker_client, "monotonic_ns", side_effect=tick),
+              Worker("fake.so") as client):
+            client.prepare(17)
+            client.select("NEON")
+            client.parity()
+            self.assertNotIn("clock", events)
+            events.clear()
+            evidence = client.batch("scan", 3)
+            self.assertEqual(events, ["clock", "request", "clock", "invoke", "clock",
+                                      "reply", "clock"])
+            self.assertEqual(evidence, {"native_elapsed_ns": 20, "round_trip_elapsed_ns": 60,
+                                        "overhead_ns": 40, "processed_items": 51})
+            client.prepare(7)
+            client.parity()
+            with (patch.object(worker, "monotonic_ns", side_effect=[50, 60]),
+                  patch.object(worker_client, "monotonic_ns", side_effect=[100, 110])):
+                equal = client.batch("summary", 2)
+            self.assertEqual(equal["processed_items"], 14)
+            self.assertEqual(equal["overhead_ns"], 0)
+
+    def test_invalid_elapsed_requires_new_parity(self):
+        self.ready()
+        for end in (10, 9):
+            with self.subTest(end=end), patch.object(worker, "monotonic_ns", side_effect=[10, end]):
+                response = self.send("batch", workload="scan", passes=1)
+                self.assertEqual(response["error"], "invalid native duration")
+                self.native.mf_batch.reset_mock()
+                self.rejected_batch()
+                self.send("parity")
+
+    def test_invalid_timing_replies_retire_worker(self):
+        good = {"native_elapsed_ns": 10, "processed_items": 34}
+        for payload, duration in [
+            ({}, 10), (good, 0), (good, -1), (good, 9),
+            *[({**good, "native_elapsed_ns": value}, 10)
+              for value in (0, -1, True, 1.5, "1", None, float("nan"), float("inf"))],
+            *[({**good, "processed_items": value}, 10)
+              for value in (0, -1, True, 34.0, 33, None)],
+        ]:
+            replies = [
+                {"version": 1, "id": 1, "result": {"pid": os.getpid()}},
+                {"version": 1, "id": 2, "result": {"size": 17}},
+                {"version": 1, "id": 3, "result": {"parity": True}},
+                {"version": 1, "id": 4, "result": payload},
+            ]
+            process = Mock(pid=os.getpid(), returncode=0)
+            with (self.subTest(payload=payload, duration=duration),
+                  patch.object(worker_client.subprocess, "Popen", return_value=process),
+                  patch.object(Worker, "_exchange", side_effect=replies),
+                  patch.object(worker_client, "monotonic_ns", side_effect=[0, duration]),
+                  Worker("fake.so") as client):
+                client.prepare(17)
+                client.parity()
+                with self.assertRaisesRegex(WorkerError, "timing evidence"):
+                    client.batch("scan", 2)
+                self.assertEqual(client.channel.fileno(), -1)
+
     def test_ranges_and_native_batch_failure(self):
         self.ready()
         for passes in (False, 0, 1.5, MAX_PASSES + 1):
@@ -112,7 +188,10 @@ class LifecycleTest(unittest.TestCase):
                 second.batch("scan", 1)
             self.assertTrue(second.parity())
             for name in WORKLOADS:
-                first.batch(name, 1)
+                evidence = first.batch(name, 1)
+                self.assertEqual(evidence["processed_items"], 257)
+                self.assertEqual(evidence["native_elapsed_ns"] + evidence["overhead_ns"],
+                                 evidence["round_trip_elapsed_ns"])
             first.prepare(33)
             with self.assertRaises(worker.RequestError):
                 first.batch("scan", 1)
