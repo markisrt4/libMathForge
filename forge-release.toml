@@ -1,0 +1,48 @@
+schema_version = 1
+repository = "markisrt4/libMathForge"
+version = { path = "pyproject.toml", key = "project.version" }
+tag = "v{version}"
+source_branches = ["release/{version}"]
+target = "main"
+qualification = ["forge-quality.yml", "sdk-quality.yml"]
+retirement = "keep"
+
+[publication]
+workflow = "publish-release.yml"
+inputs = { revision = "expected_sha", request_id = "request_id", version = "version" }
+
+[[artifacts]]
+id = "wheel-linux-x86-64"
+file = "mathforge-{version}-cp312-cp312-linux_x86_64.whl"
+verify = ["sha256", "revision"]
+
+[[artifacts]]
+id = "wheel-linux-arm64"
+file = "mathforge-{version}-cp312-cp312-linux_aarch64.whl"
+verify = ["sha256", "revision"]
+
+[[artifacts]]
+id = "sdist"
+file = "mathforge-{version}.tar.gz"
+verify = ["sha256", "revision"]
+
+[[artifacts]]
+id = "sdk-source"
+file = "mathforge-sdk-{version}.tar.gz"
+verify = ["sha256", "revision"]
+
+[certification]
+workflow = "certify-release.yml"
+job = "certify"
+
+[certification.inputs]
+revision = "expected_sha"
+version = "version"
+publication_run = "publication_run"
+release_id = "release_id"
+provenance_sha256 = "provenance_sha256"
+request_id = "request_id"
+
+[recovery]
+workflow = "recover-release.yml"
+inputs = { original_run = "original_run", version = "version", request_id = "request_id" }
