@@ -92,7 +92,7 @@ Keep the JSON and revision together. Ratios are descriptive only.
 
 ## Current findings and limits (MF-A09)
 
-No measured reports are available for this revision. The source establishes
+At the MF-A09 milestone, no measured reports were available. The source establishes
 which work is eligible for acceleration. Highway handles finite validation
 in scan and summary. Summary still copies and sorts its input and performs
 ordered compensated summation. The scan ratio alone cannot predict the
@@ -103,8 +103,8 @@ fixtures provide no device performance evidence.
 Prioritize native Raspberry Pi 5 (ARM64 Linux, Cortex-A76) measurements.
 Collect matched portable, auto-vectorized and runtime-dispatch reports,
 including actual NEON selection where supported. Record cooling and CPU
-placement. Keep Pi 4, x86-64 and Android/Termux results separate. No
-crossover size, preferred backend or speedup has been established. SLEEF
+placement. Keep Pi 4, x86-64 and Android/Termux results separate. At that milestone, no
+crossover size, preferred backend or speedup had been established. SLEEF
 remains comparison-only. SME, intelligent backend selection and further
 kernel optimization are deferred.
 
@@ -339,3 +339,66 @@ well as IPC. It is distinct from the Forge Platform controller trial.
 The report retains actual backend and ISA labels, including scalar fallback.
 Matching observer affinity does not confirm worker placement. Qualification
 does not establish CPU isolation, stable clocks or statistical significance.
+
+## v0.3.1 comparative performance (MF-A11h.7)
+
+Operator-supplied measurements from the numerical acceleration expansion
+branch on 2026-12-31. Ubuntu 24.04.5 x86-64 ran in a VMware guest on an
+Intel Core Ultra 5 245HX with GCC 13.3.0 and Highway 1.0.7. Android
+AArch64 ran under Termux on a Samsung Galaxy S26 Ultra with Clang 21.1.8
+and Highway 1.4.0. Both used Forge Platform 0.4.1.
+
+The comparative runs used 65,536 items, 32 passes, three warmups and
+15 measured repetitions per profile and workload. Each platform reported
+225 accepted measurements and zero rejected measurements. Native rates
+include the ctypes call boundary. Values below are median millions of
+input items per second, rounded.
+
+| Platform | Workload | Portable | Auto-vectorized | Runtime-dispatch |
+| --- | --- | ---: | ---: | ---: |
+| Ubuntu | Scan | 5979.97 | 5940.45 | 9532.29 |
+| Ubuntu | Summary | 18.547 | 18.793 | 18.751 |
+| Ubuntu | Rotation | 284.55 | 282.22 | 245.30 |
+| Ubuntu | Covariance | 324.06 | 317.62 | 326.50 |
+| Ubuntu | Mercator | 14.798 | 14.636 | 14.794 |
+| Android | Scan | 1190.75 | 1636.67 | 1411.58 |
+| Android | Summary | 7.276 | 7.273 | 7.259 |
+| Android | Rotation | 287.77 | 288.13 | 287.45 |
+| Android | Covariance | 220.21 | 218.73 | 219.05 |
+| Android | Mercator | 10.917 | 10.919 | 10.910 |
+
+Ubuntu AVX2 scan improved 59.40% over portable. Android auto-vectorized
+scan improved 37.45%, and default Highway SVE2_128 improved 18.55%.
+The Ubuntu runtime-dispatch rotation result was 13.80% below portable;
+rotation uses compiler baseline code, not a Highway rotation kernel.
+The cause is not established. Android non-scan workloads remained within
+0.7% of portable. These results do not establish whole-library speedups.
+
+### Android forced-target scan
+
+Separate standalone measurements, in billions of input items per second:
+
+| Selection | 4097 items | 65536 items |
+| --- | ---: | ---: |
+| Default (SVE2_128) | 1.383 | 1.436 |
+| SVE2_128 | 1.391 | 1.437 |
+| NEON_BF16 | 3.491 | 3.815 |
+| NEON | 3.482 | 3.814 |
+| NEON_WITHOUT_AES | 3.477 | 3.813 |
+
+All ten reported scan parity checks passed. NEON_BF16 delivered about
+2.66 times default throughput at the larger size. Target labels do not
+imply that the double-precision scan uses BF16 arithmetic. These standalone
+rates have a different timing boundary from the comparative worker rates
+and must not be combined into a portable-relative speedup.
+
+### Qualification limits
+
+The tables summarize operator-reported results rather than archived raw
+reports in this repository. Exact Android build revision, worker placement,
+thermal stability and forced-target affinity evidence have not been
+independently verified here. Ubuntu ran in a virtual machine. The results
+do not establish statistical significance or a universal ISA preference.
+Raspberry Pi 4/5 measurements, SME kernel acceleration and intelligent
+per-kernel dispatch remain deferred. Production dispatch is unchanged.
+Native SDK and Python release qualification are separate gates.
