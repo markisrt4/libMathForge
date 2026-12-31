@@ -8,6 +8,8 @@ from pathlib import Path
 
 SCANNING = ("scan", "summary")
 WORKLOADS = (*SCANNING, "rotation", "covariance", "mercator")
+MAX_SIZE = 1048576
+MAX_PASSES = 65536
 
 
 def load_module(path):
@@ -100,9 +102,9 @@ def main():
     parser.add_argument("--all-targets", action="store_true")
     parser.add_argument("--check", action="store_true", help="untimed parity only")
     args = parser.parse_args()
-    if not all(1 <= size <= 1048576 for size in args.sizes):
+    if not all(1 <= size <= MAX_SIZE for size in args.sizes):
         parser.error("sizes must be in 1..1048576")
-    if args.warmups < 0 or args.repetitions < 1 or not 1 <= args.passes <= 65536:
+    if args.warmups < 0 or args.repetitions < 1 or not 1 <= args.passes <= MAX_PASSES:
         parser.error("expected nonnegative warmups and 1..65536 passes and positive repetitions")
     evidence = {"schema": 1, "check_only": args.check}
     if not args.check:
