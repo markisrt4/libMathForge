@@ -132,6 +132,13 @@ if(MATHFORGE_BUILD_BENCHMARKS)
                 set_tests_properties(mathforge_benchmark_workers PROPERTIES TIMEOUT 120)
                 add_test(NAME mathforge_benchmark_comparative
                     COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/test_comparative.py")
+                if(MATHFORGE_REQUIRE_COMPARATIVE_TESTS AND MATHFORGE_PLATFORM STREQUAL "ON")
+                    add_test(NAME mathforge_benchmark_native_comparative
+                        COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/test_native_comparative.py"
+                            "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_COMMAND}" "${CMAKE_CXX_COMPILER}"
+                            "${ForgePlatform_DIR}")
+                    set_tests_properties(mathforge_benchmark_native_comparative PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
+                endif()
                 if(NOT MATHFORGE_REQUIRE_COMPARATIVE_TESTS)
                     set_tests_properties(mathforge_benchmark_comparative PROPERTIES SKIP_RETURN_CODE 77)
                 endif()
