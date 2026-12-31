@@ -108,10 +108,11 @@ if(MATHFORGE_REQUIRE_COMPARATIVE_TESTS)
     endif()
     find_package(Python 3.10 REQUIRED COMPONENTS Interpreter)
     execute_process(COMMAND "${Python_EXECUTABLE}" -c
-        "from importlib.metadata import version; import sys; sys.exit(version('forge-platform') != '0.4.1')"
+        "from importlib.metadata import version; import sys; sys.exit(version('forge-platform') != sys.argv[1])"
+        "${MathForge_PLATFORM_VERSION}"
         RESULT_VARIABLE comparative_dependency OUTPUT_QUIET ERROR_QUIET)
     if(NOT "${comparative_dependency}" STREQUAL "0")
-        message(FATAL_ERROR "Comparative qualification requires forge-platform==0.4.1 in ${Python_EXECUTABLE}")
+        message(FATAL_ERROR "Comparative qualification requires forge-platform==${MathForge_PLATFORM_VERSION} in ${Python_EXECUTABLE}")
     endif()
 endif()
 if(MATHFORGE_BUILD_BENCHMARKS)

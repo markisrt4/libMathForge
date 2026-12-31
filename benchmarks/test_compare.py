@@ -4,6 +4,7 @@ import copy
 import unittest
 
 from compare import compare, summarize
+from reporting import PLATFORM_VERSION
 
 
 class ComparisonTest(unittest.TestCase):
@@ -67,7 +68,7 @@ class SchemaTwoTest(unittest.TestCase):
         config = {"warmups": 1, "repetitions": 1, "units_per_run": 100,
                   "categories": ["process"], "interval_seconds": 0.1}
         self.report = {
-            "schema": 2, "schema_version": 2, "forge_platform": "0.4.1", "complete": True,
+            "schema": 2, "schema_version": 2, "forge_platform": PLATFORM_VERSION, "complete": True,
             "workload": "scan", "size": 50, "passes": 2, "processed_items_per_batch": 100,
             "warmups": 1, "repetitions": 3, "max_retries": 1, "retries_used": 1,
             "trial_config": config, "variants": {}, "attempts": [],
@@ -116,6 +117,7 @@ class SchemaTwoTest(unittest.TestCase):
 
     def test_invalid_evidence(self):
         for path, bad in [
+            ("forge_platform", "0.4.1"), ("forge_platform", "0.4.3"),
             ("complete", False), ("schema_version", 1), ("repetitions", 4),
             ("passes", 1), ("size", 25), ("retries_used", 0), ("warmups", 2),
             ("variants.portable.profile.effective", "diagnostic"),

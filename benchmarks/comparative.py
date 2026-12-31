@@ -1,4 +1,4 @@
-"""Private Forge Platform 0.4.1 integration for one comparable workload group."""
+"""Private Forge Platform integration for one comparable workload group."""
 
 import argparse
 import json
@@ -9,11 +9,11 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 if __package__:
-    from .reporting import summarize, trial_counts
+    from .reporting import PLATFORM_VERSION, summarize, trial_counts
     from .run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS, build_evidence
     from .worker_client import RequestError, Worker, WorkerError
 else:
-    from reporting import summarize, trial_counts
+    from reporting import PLATFORM_VERSION, summarize, trial_counts
     from run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS, build_evidence
     from worker_client import RequestError, Worker, WorkerError
 
@@ -24,13 +24,13 @@ def platform_api():
         installed = version("forge-platform")
     except PackageNotFoundError:
         installed = None
-    if installed != "0.4.1":
-        raise RuntimeError("Comparative workers require forge-platform==0.4.1")
+    if installed != PLATFORM_VERSION:
+        raise RuntimeError(f"Comparative workers require forge-platform=={PLATFORM_VERSION}, found {installed}")
     from forge_platform.performance.adapters import WorkloadAdapter
     from forge_platform.performance.benchmark import BenchmarkConfig
     from forge_platform.performance.comparative import compare_workloads
 
-    return BenchmarkConfig, WorkloadAdapter, compare_workloads
+    return installed, BenchmarkConfig, WorkloadAdapter, compare_workloads
 
 
 class Invocation:
@@ -123,7 +123,7 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
         raise ValueError("Invalid passes")
     if type(warmups) is not int or type(repetitions) is not int:
         raise ValueError("Expected integer warmups and repetitions")
-    config_type, adapter_type, compare_workloads = platform_api()
+    installed, config_type, adapter_type, compare_workloads = platform_api()
     config = config_type(warmups=warmups, repetitions=1, units_per_run=size * passes,
                          categories=("process",))
     variants = {}
@@ -153,7 +153,7 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
                                    cooldown_seconds=cooldown_seconds, max_retries=max_retries)
         attempts = associate(report, log, config, workload)
     evidence = {"schema": 2, "schema_version": report.schema_version,
-            "forge_platform": "0.4.1", "workload": workload, "size": size, "passes": passes,
+            "forge_platform": installed, "workload": workload, "size": size, "passes": passes,
             "trial_config": asdict(config), "interleaved": interleaved,
             "cooldown_celsius": cooldown_celsius, "cooldown_seconds": cooldown_seconds,
             "processed_items_per_batch": size * passes, "warmups": warmups,

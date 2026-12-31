@@ -1,3 +1,6 @@
+file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/ForgePlatform.version" MathForge_PLATFORM_VERSION LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/ForgePlatform.version")
+
 set(MATHFORGE_PROFILE portable CACHE STRING "Requested Forge Platform CPU profile")
 set(MATHFORGE_PLATFORM AUTO CACHE STRING "Forge Platform SDK policy (AUTO, ON or OFF)")
 set_property(CACHE MATHFORGE_PLATFORM PROPERTY STRINGS AUTO ON OFF)
@@ -24,13 +27,13 @@ function(mathforge_configure_acceleration)
     set(MathForge_NEEDS_CPU OFF PARENT_SCOPE)
     if(MATHFORGE_PLATFORM STREQUAL "ON" OR
        (MATHFORGE_PLATFORM STREQUAL "AUTO" AND NOT MATHFORGE_PROFILE STREQUAL "portable"))
-        find_package(ForgePlatform 0.4.2 CONFIG QUIET COMPONENTS CPU)
+        find_package(ForgePlatform ${MathForge_PLATFORM_VERSION} CONFIG QUIET COMPONENTS CPU)
         if(ForgePlatform_FOUND AND TARGET ForgePlatform::CPU AND
            ForgePlatform_PROFILE_VERSION STREQUAL "1" AND COMMAND forge_platform_cpu_profile_v1)
             set(provider "ForgePlatform-${ForgePlatform_VERSION}")
             set(effective "${MATHFORGE_PROFILE}")
         elseif(MATHFORGE_PLATFORM STREQUAL "ON")
-            message(FATAL_ERROR "MathForge requires ForgePlatform 0.4.2 CPU with profile contract v1")
+            message(FATAL_ERROR "MathForge requires ForgePlatform ${MathForge_PLATFORM_VERSION} CPU with profile contract v1")
         endif()
     endif()
 

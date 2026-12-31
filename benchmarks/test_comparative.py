@@ -4,6 +4,7 @@ import json
 import sys
 import unittest
 from contextlib import ExitStack
+from importlib.metadata import version
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -84,6 +85,7 @@ class ComparativeTest(unittest.TestCase):
         report = self.compare(repetitions=2)
         json.dumps(report, allow_nan=False)
         self.assertTrue(report["complete"])
+        self.assertEqual(report["forge_platform"], version("forge-platform"))
         self.assertEqual(self.closed, [path.resolve() for path in reversed(self.modules)])
         variants = list(report["variants"].values())
         self.assertEqual([item["pid"] for item in variants], [10, 11])
@@ -189,8 +191,8 @@ class ComparativeTest(unittest.TestCase):
         self.assertEqual(len(self.closed), 2)
 
     def test_wrong_version_and_duplicate_module(self):
-        with patch.object(subject, "version", return_value="0.4.0"):
-            with self.assertRaisesRegex(RuntimeError, "0.4.1"):
+        with patch.object(subject, "version", return_value="0.4.1"):
+            with self.assertRaisesRegex(RuntimeError, r"forge-platform==0\.4\.2"):
                 self.compare()
         self.modules[1] = self.modules[0]
         with self.assertRaises(ValueError):

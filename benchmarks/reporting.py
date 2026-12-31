@@ -1,6 +1,7 @@
 """Validate persisted comparative evidence without running workers or Forge Platform."""
 
 import math
+from pathlib import Path
 from statistics import median
 
 if __package__:
@@ -9,6 +10,9 @@ if __package__:
 else:
     from run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS
     from worker_client import valid_batch
+
+
+PLATFORM_VERSION = (Path(__file__).resolve().parents[1] / "cmake" / "ForgePlatform.version").read_text().strip()
 
 
 def require(condition, message):
@@ -132,8 +136,8 @@ def trial_counts(report):
 
 
 def _summarize(report):
-    require(count(report["schema"]) == count(report["schema_version"]) == 2 and report["forge_platform"] == "0.4.1",
-            "Expected a Forge Platform 0.4.1 schema 2 comparison")
+    require(count(report["schema"]) == count(report["schema_version"]) == 2 and report["forge_platform"] == PLATFORM_VERSION,
+            f"Expected a Forge Platform {PLATFORM_VERSION} schema 2 comparison")
     require(report["complete"] is True, "Incomplete comparison cannot qualify speedups")
     workload = report["workload"]
     require(workload in WORKLOADS and count(report["size"], 1) <= MAX_SIZE

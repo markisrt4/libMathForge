@@ -1,4 +1,4 @@
-"""Measure one MathForge build in an isolated process using Forge Platform v0.3."""
+"""Measure one MathForge build in an isolated process using Forge Platform."""
 
 import argparse
 import ctypes
