@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -12,7 +13,7 @@ import tomllib
 
 
 def main() -> None:
-    """Build and record the source release inventory."""
+    """Build source artifacts and aggregate wheels from this publication run."""
     version = os.environ["VERSION"]
     revision = os.environ["EXPECTED_SHA"]
     request = os.environ["REQUEST_ID"]
@@ -59,7 +60,15 @@ def main() -> None:
     names = {
         "sdist": f"mathforge-{version}.tar.gz",
         "sdk-source": sdk,
+        "wheel-linux-x86-64": f"mathforge-{version}-cp312-cp312-linux_x86_64.whl",
+        "wheel-linux-arm64": f"mathforge-{version}-cp312-cp312-linux_aarch64.whl",
     }
+    for architecture, identifier in (("x86_64", "wheel-linux-x86-64"), ("aarch64", "wheel-linux-arm64")):
+        wheel_dir = Path("release-wheels") / architecture
+        name = names[identifier]
+        if {p.name for p in wheel_dir.iterdir()} != {name}:
+            raise ValueError(f"Unexpected wheel inventory for {architecture}")
+        shutil.copyfile(wheel_dir / name, dist / name)
     if {p.name for p in dist.iterdir()} != set(names.values()):
         raise ValueError("Unexpected release inventory")
     artifacts = []
