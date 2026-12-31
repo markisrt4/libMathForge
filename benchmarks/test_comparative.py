@@ -119,6 +119,9 @@ class ComparativeTest(unittest.TestCase):
         self.cooldown.side_effect = ["cooldown_exhausted", None, None, None]
         report = self.compare(repetitions=2, cooldown_celsius=70, cooldown_seconds=0)
         self.assertFalse(report["complete"])
+        self.assertIsNone(report["summary"])
+        self.assertEqual(report["trial_counts"][str(self.modules[0].resolve())],
+                         {"accepted": 1, "rejected": 1})
         self.assertIsNone(report["attempts"][0]["worker"])
         self.assertEqual(report["attempts"][-1]["worker"]["measured"]["native_elapsed_ns"], 2)
 

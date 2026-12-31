@@ -9,11 +9,11 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 if __package__:
-    from .reporting import summarize
+    from .reporting import summarize, trial_counts
     from .run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS, build_evidence
     from .worker_client import RequestError, Worker, WorkerError
 else:
-    from reporting import summarize
+    from reporting import summarize, trial_counts
     from run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS, build_evidence
     from worker_client import RequestError, Worker, WorkerError
 
@@ -152,7 +152,7 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
                                    interleaved=interleaved, cooldown_celsius=cooldown_celsius,
                                    cooldown_seconds=cooldown_seconds, max_retries=max_retries)
         attempts = associate(report, log, config, workload)
-    return {"schema": 2, "schema_version": report.schema_version,
+    evidence = {"schema": 2, "schema_version": report.schema_version,
             "forge_platform": "0.4.1", "workload": workload, "size": size, "passes": passes,
             "trial_config": asdict(config), "interleaved": interleaved,
             "cooldown_celsius": cooldown_celsius, "cooldown_seconds": cooldown_seconds,
@@ -161,6 +161,15 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
             "max_retries": report.max_retries, "retries_used": report.retries_used,
             "resource_scope": "controller process only", "affinity_scope": "observer only",
             "variants": variants, "attempts": attempts}
+
+    evidence["trial_counts"] = trial_counts(evidence)
+    evidence["summary"] = None
+    if evidence["complete"]:
+        try:
+            evidence["summary"] = summarize(evidence)
+        except ValueError as error:
+            evidence["qualification_error"] = str(error)
+    return evidence
 
 
 def main():
@@ -177,12 +186,6 @@ def main():
     parser.add_argument("--max-retries", type=int, default=0)
     parser.add_argument("--timeout", type=float, default=30)
     evidence = compare(**vars(parser.parse_args()))
-    evidence["summary"] = None
-    if evidence["complete"]:
-        try:
-            evidence["summary"] = summarize(evidence)
-        except ValueError as error:
-            evidence["qualification_error"] = str(error)
     print(json.dumps(evidence, allow_nan=False))
     if "qualification_error" in evidence:
         return 2

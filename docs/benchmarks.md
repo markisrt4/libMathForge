@@ -224,7 +224,7 @@ Repeat in a separate runtime-dispatch build with the installed SDK and
 Highway prefixes to exercise that module. No worker tests run during
 cross compilation.
 
-## Comparative worker integration (MF-A11h.2c)
+## Comparative worker integration (MF-A11h.2c–2d)
 
 Only this workflow requires the Python distribution `forge-platform==0.4.1`.
 Its released callback order is part of the integration contract. The
@@ -248,15 +248,17 @@ Omit the temperature threshold when no thermal gate is intended. Scheduling
 is interleaved by default. Use --no-interleaved for grouped trials.
 --timeout bounds each worker request. The controller owns one persistent
 process per distinct resolved module path and closes all processes on exit,
-including partial startup failures. A complete comparison exits zero.
-Incomplete comparisons emit the raw attempts and exit one. Setup failures
+including partial startup failures. A qualified report exits zero.
+Incomplete comparisons emit the attempts and exit one. A complete comparison
+that fails qualification emits qualification_error and exits two. Setup failures
 or ambiguous callback evidence abort collection without a report.
 
 ### Reading attempts
 
-The private Python entry point `comparative.compare` returns the same raw
-evidence printed by the CLI. It has no final MathForge schema or speedup
-aggregation. Keep it separate from standalone reports and compare.py.
+The private Python entry point `comparative.compare` returns the same
+schema 2 evidence printed by the CLI. The schema_version field preserves
+Forge Platform's ComparativeReport version. Its ordered results are retained
+as attempts[].controller alongside their matching worker evidence.
 
 - The variants map retains the build profile, compiler commands, worker PID
   and actual default scan selection. Only scan and summary use that selection.
@@ -292,3 +294,48 @@ observer inputs. They require no compiled modules. The native CTest entry
 mathforge_benchmark_comparative uses the configured Python interpreter
 and skips with code 77 if the exact distribution is absent. A skip leaves
 comparative integration unqualified.
+
+## Qualifying schema 2 results
+
+Include exactly one effective portable build with the portable backend
+and scalar scan selection. Keep the original JSON, including rejected
+attempts. Recompute the summary offline from the saved measurements with
+the standard library alone.
+
+```bash
+python3 benchmarks/compare.py "$work/scan-attempts.json"
+python3 benchmarks/test_compare.py
+```
+
+The single-file command validates the evidence again and ignores cached
+summary values. The existing multi-file schema 1 command still compares
+standalone controller rates. Do not combine the two formats. Earlier
+experimental worker files lack the per-attempt dimensions and shared
+trial configuration required here. Collect fresh evidence for those runs.
+
+Forge Platform's complete flag describes the scheduled comparison.
+MathForge also checks the accepted count for each variant, retry totals,
+parity, work dimensions, compiler, library version, target, configuration,
+observer affinity, timing arithmetic and controller trial settings.
+Optimization flags may differ. Inspect the retained command lines and
+confirm a common source revision and deployment environment separately.
+Incomplete reports still include trial_counts. A null summary means no
+qualified speedup is available. Rejected attempts remain visible even
+when retries restore completeness.
+
+For each accepted measured batch, the numerator is size times passes.
+Divide by the native interval in seconds for native items per second.
+The summary takes the median of those rates. Native speedup is that
+median divided by the portable median. A value of 1 means equal median
+throughput. Native MAD is the median absolute deviation of trial rates
+from their median, in items per second. With one trial MAD is zero and
+provides no evidence of repeatability. Neither warmups nor rejected
+attempts enter these statistics.
+
+Round-trip throughput uses the same item count and the controller's
+request interval. Median overhead is the median of each paired difference
+in nanoseconds per batch. It includes serialization and scheduling as
+well as IPC. It is distinct from the Forge Platform controller trial.
+The report retains actual backend and ISA labels, including scalar fallback.
+Matching observer affinity does not confirm worker placement. Qualification
+does not establish CPU isolation, stable clocks or statistical significance.

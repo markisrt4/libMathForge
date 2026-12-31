@@ -45,6 +45,11 @@ def batch(timing, items):
 
 
 def controller_measurement(measurement, variant, config, timing):
+    observed = measurement["config"]
+    require(count(observed["repetitions"]) == 1 and count(observed["warmups"]) == config["warmups"]
+            and positive(observed["units_per_run"]) == config["units_per_run"]
+            and positive(observed["interval_seconds"]) == config["interval_seconds"],
+            "Invalid measurement configuration")
     require(measurement["name"] == variant and measurement["kind"] == "callable"
             and measurement["config"] == config and len(measurement["trials"]) == 1,
             "Mismatched controller trial")
@@ -103,17 +108,31 @@ def trial(row, report):
                 and worker["parity"] is True and worker["failure"] is None, "Invalid measured attempt")
         controller_measurement(measurement, controller["variant"], config, timing)
     if reason is not None:
-        require(isinstance(reason, str) and reason, "Invalid rejection reason")
+        require(isinstance(reason, str) and reason and worker["parity"] is True
+                and worker["failure"] is None and (measurement is not None or
+                (timing is None and not worker["warmups"])), "Inconsistent rejected attempt")
         return None
     require(measurement is not None, "Missing controller trial")
     affinity = tuple(controller["before"]["affinity"])
-    require(affinity and all(type(cpu) is int and cpu >= 0 for cpu in affinity)
-            and affinity == tuple(controller["after"]["affinity"]), "Unstable observer affinity")
+    after = tuple(controller["after"]["affinity"])
+    require(affinity and affinity == after and len(set(affinity)) == len(affinity)
+            and all(type(cpu) is int and cpu >= 0 for cpu in affinity + after),
+            "Unstable observer affinity")
     return affinity, sample
 
 
+def trial_counts(report):
+    """Count controller outcomes even when the comparison is incomplete."""
+    counts = {name: {"accepted": 0, "rejected": 0} for name in report["variants"]}
+    for row in report["attempts"]:
+        result = row["controller"]
+        outcome = "accepted" if result["reason"] is None else "rejected"
+        counts[result["variant"]][outcome] += 1
+    return counts
+
+
 def _summarize(report):
-    require(report["schema"] == report["schema_version"] == 2 and report["forge_platform"] == "0.4.1",
+    require(count(report["schema"]) == count(report["schema_version"]) == 2 and report["forge_platform"] == "0.4.1",
             "Expected a Forge Platform 0.4.1 schema 2 comparison")
     require(report["complete"] is True, "Incomplete comparison cannot qualify speedups")
     workload = report["workload"]
@@ -132,19 +151,17 @@ def _summarize(report):
     variants = report["variants"]
     baseline = identity(variants, workload)
     samples = {name: [] for name in variants}
-    rejected = dict.fromkeys(variants, 0)
+    counts = trial_counts(report)
     affinities = set()
     for index, row in enumerate(report["attempts"], 1):
         require(count(row["attempt"]) == index, "Invalid attempt sequence")
         name = row["controller"]["variant"]
         result = trial(row, report)
-        if result is None:
-            rejected[name] += 1
-        else:
+        if result is not None:
             affinity, sample = result
             affinities.add(affinity)
             samples[name].append(sample)
-    require(len(affinities) == 1 and sum(rejected.values()) == retries
+    require(len(affinities) == 1 and len(report["attempts"]) == len(variants) * repetitions + retries
             and all(len(rows) == repetitions for rows in samples.values()),
             "Inconsistent affinity, accepted trial count or retry count")
     reference = median(sample[0] for sample in samples[baseline])
@@ -155,7 +172,7 @@ def _summarize(report):
         variant = variants[name]
         summary[name] = {
             "profile": variant["profile"]["effective"], "backend": variant["backend"],
-            "isa": variant["isa"], "accepted": len(rows), "rejected": rejected[name],
+            "isa": variant["isa"], **counts[name],
             "median_native_items_per_second": center,
             "native_mad_items_per_second": median(abs(rate - center) for rate in native),
             "native_speedup": positive(center / reference),
