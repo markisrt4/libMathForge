@@ -9,9 +9,11 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 if __package__:
+    from .reporting import summarize
     from .run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS, build_evidence
     from .worker_client import RequestError, Worker, WorkerError
 else:
+    from reporting import summarize
     from run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS, build_evidence
     from worker_client import RequestError, Worker, WorkerError
 
@@ -175,7 +177,15 @@ def main():
     parser.add_argument("--max-retries", type=int, default=0)
     parser.add_argument("--timeout", type=float, default=30)
     evidence = compare(**vars(parser.parse_args()))
+    evidence["summary"] = None
+    if evidence["complete"]:
+        try:
+            evidence["summary"] = summarize(evidence)
+        except ValueError as error:
+            evidence["qualification_error"] = str(error)
     print(json.dumps(evidence, allow_nan=False))
+    if "qualification_error" in evidence:
+        return 2
     return 0 if evidence["complete"] else 1
 
 

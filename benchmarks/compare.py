@@ -5,6 +5,11 @@ import json
 from pathlib import Path
 from statistics import median
 
+if __package__:
+    from .reporting import build_key, portable, summarize
+else:
+    from reporting import build_key, portable, summarize
+
 
 def rate(row):
     """Reject invalid evidence instead of treating failed trials as zero."""
@@ -26,11 +31,9 @@ def compare(reference, candidate):
     """Match work and environment without requiring identical optimization flags."""
     base = reference["profile"]
     profile = candidate["profile"]
-    if base["effective"] != "portable" or base["backend"] != "portable":
+    if not portable(base):
         raise ValueError("First report must be portable")
-    if reference["cpu"] != candidate["cpu"] or any(
-        base[field] != profile[field] for field in ("compiler", "target", "configuration")
-    ):
+    if reference["cpu"] != candidate["cpu"] or build_key(base) != build_key(profile):
         raise ValueError("Different CPU, compiler, target or configuration")
     rates = {key(row): rate(row) for row in reference["records"] if row["selection"] == "default"}
     for row in candidate["records"]:
@@ -49,8 +52,19 @@ def compare(reference, candidate):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("portable", type=Path)
-    parser.add_argument("candidates", type=Path, nargs="+")
+    parser.add_argument("candidates", type=Path, nargs="*")
     args = parser.parse_args()
-    portable = json.loads(args.portable.read_text())
-    print(json.dumps([row for path in args.candidates
-                      for row in compare(portable, json.loads(path.read_text()))], indent=2))
+    reference = json.loads(args.portable.read_text())
+    if reference.get("schema") == 2:
+        if args.candidates:
+            parser.error("Schema 2 comparisons contain all variants in one file")
+        try:
+            output = summarize(reference)
+        except ValueError as error:
+            parser.error(str(error))
+    else:
+        if not args.candidates:
+            parser.error("Schema 1 requires a portable file and at least one candidate")
+        output = [row for path in args.candidates
+                  for row in compare(reference, json.loads(path.read_text()))]
+    print(json.dumps(output, indent=2, allow_nan=False))

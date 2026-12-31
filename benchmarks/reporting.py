@@ -1,0 +1,173 @@
+"""Validate persisted comparative evidence without running workers or Forge Platform."""
+
+import math
+from statistics import median
+
+if __package__:
+    from .run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS
+    from .worker_client import valid_batch
+else:
+    from run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS
+    from worker_client import valid_batch
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def build_key(profile):
+    return profile["compiler"], profile["target"], profile["configuration"]
+
+
+def portable(profile):
+    return profile["effective"] == "portable" and profile["backend"] == "portable"
+
+
+def count(value, minimum=0):
+    require(type(value) is int and value >= minimum, "Invalid count")
+    return value
+
+
+def positive(value):
+    require(type(value) in (int, float) and math.isfinite(value) and value > 0,
+            "Expected a finite positive measurement")
+    return value
+
+
+def batch(timing, items):
+    native = timing["native_elapsed_ns"]
+    trip = timing["round_trip_elapsed_ns"]
+    overhead = timing["overhead_ns"]
+    require(valid_batch(native, trip, timing["processed_items"], items)
+            and type(overhead) is int and overhead == trip - native, "Invalid worker timing")
+    return positive(items * 1e9 / native), positive(items * 1e9 / trip), overhead
+
+
+def controller_measurement(measurement, variant, config, timing):
+    require(measurement["name"] == variant and measurement["kind"] == "callable"
+            and measurement["config"] == config and len(measurement["trials"]) == 1,
+            "Mismatched controller trial")
+    trial = measurement["trials"][0]
+    seconds = positive(trial["elapsed_seconds"])
+    rate = positive(config["units_per_run"] / seconds)
+    require(trial["returncode"] is None and positive(measurement["elapsed_seconds"]) == seconds
+            and seconds >= timing["round_trip_elapsed_ns"] / 1e9
+            and all(math.isclose(positive(row["units_per_second"]), rate, rel_tol=1e-12)
+                    for row in (trial, measurement)), "Inconsistent controller timing")
+
+
+def identity(variants, workload):
+    require(len(variants) >= 2, "Expected at least two variants")
+    builds = set()
+    baselines = []
+    for name, variant in variants.items():
+        profile = variant["profile"]
+        key = build_key(profile)
+        require(all(isinstance(value, str) and value.strip() for value in
+                    (*key, profile["effective"], profile["backend"], variant["backend"], variant["isa"])),
+                "Missing build or backend identity")
+        builds.add((*key, profile["compiler_target"], profile["mathforge"]))
+        scan = variant["scan_selection"]
+        actual = (scan["backend"], scan["isa"]) if workload in SCANNING else ("compiler", "compiler-baseline")
+        require(actual == (variant["backend"], variant["isa"]), "Inconsistent backend or ISA")
+        if portable(profile):
+            require(scan == {"backend": "portable", "isa": "scalar"}, "Invalid portable selection")
+            baselines.append(name)
+    require(len(builds) == 1, "Different compiler, target, configuration or library version")
+    require(len(baselines) == 1, "Expected one portable baseline")
+    return baselines[0]
+
+
+def trial(row, report):
+    controller = row["controller"]
+    worker = row["worker"]
+    config = report["trial_config"]
+    reason = controller["reason"]
+    require(controller["workload"] == report["workload"] and controller["unit"] == "item",
+            "Different workload or unit")
+    measurement = controller["measurement"]
+    if worker is None:
+        require(reason in ("temperature_unavailable", "cooldown_exhausted")
+                and measurement is None and controller["parity"] is False, "Missing worker evidence")
+        return None
+    require(worker["variant"] == controller["variant"] and worker["parity"] is controller["parity"]
+            and count(worker["size"], 1) == report["size"] and count(worker["passes"], 1) == report["passes"],
+            "Mismatched worker attempt")
+    for warmup in worker["warmups"]:
+        batch(warmup, config["units_per_run"])
+    timing = worker["measured"]
+    sample = batch(timing, config["units_per_run"]) if timing is not None else None
+    if measurement is not None:
+        require(sample is not None and len(worker["warmups"]) == config["warmups"]
+                and worker["parity"] is True and worker["failure"] is None, "Invalid measured attempt")
+        controller_measurement(measurement, controller["variant"], config, timing)
+    if reason is not None:
+        require(isinstance(reason, str) and reason, "Invalid rejection reason")
+        return None
+    require(measurement is not None, "Missing controller trial")
+    affinity = tuple(controller["before"]["affinity"])
+    require(affinity and all(type(cpu) is int and cpu >= 0 for cpu in affinity)
+            and affinity == tuple(controller["after"]["affinity"]), "Unstable observer affinity")
+    return affinity, sample
+
+
+def _summarize(report):
+    require(report["schema"] == report["schema_version"] == 2 and report["forge_platform"] == "0.4.1",
+            "Expected a Forge Platform 0.4.1 schema 2 comparison")
+    require(report["complete"] is True, "Incomplete comparison cannot qualify speedups")
+    workload = report["workload"]
+    require(workload in WORKLOADS and count(report["size"], 1) <= MAX_SIZE
+            and count(report["passes"], 1) <= MAX_PASSES, "Invalid workload dimensions")
+    items = report["size"] * report["passes"]
+    repetitions = count(report["repetitions"], 1)
+    retries = count(report["retries_used"])
+    config = report["trial_config"]
+    require(count(report["processed_items_per_batch"]) == items
+            and positive(config["units_per_run"]) == items
+            and count(config["warmups"]) == count(report["warmups"])
+            and count(config["repetitions"]) == 1 and tuple(config["categories"]) == ("process",)
+            and positive(config["interval_seconds"]) and retries <= count(report["max_retries"]),
+            "Invalid trial configuration")
+    variants = report["variants"]
+    baseline = identity(variants, workload)
+    samples = {name: [] for name in variants}
+    rejected = dict.fromkeys(variants, 0)
+    affinities = set()
+    for index, row in enumerate(report["attempts"], 1):
+        require(count(row["attempt"]) == index, "Invalid attempt sequence")
+        name = row["controller"]["variant"]
+        result = trial(row, report)
+        if result is None:
+            rejected[name] += 1
+        else:
+            affinity, sample = result
+            affinities.add(affinity)
+            samples[name].append(sample)
+    require(len(affinities) == 1 and sum(rejected.values()) == retries
+            and all(len(rows) == repetitions for rows in samples.values()),
+            "Inconsistent affinity, accepted trial count or retry count")
+    reference = median(sample[0] for sample in samples[baseline])
+    summary = {}
+    for name, rows in samples.items():
+        native, trip, overhead = zip(*rows)
+        center = median(native)
+        variant = variants[name]
+        summary[name] = {
+            "profile": variant["profile"]["effective"], "backend": variant["backend"],
+            "isa": variant["isa"], "accepted": len(rows), "rejected": rejected[name],
+            "median_native_items_per_second": center,
+            "native_mad_items_per_second": median(abs(rate - center) for rate in native),
+            "native_speedup": positive(center / reference),
+            "median_round_trip_items_per_second": median(trip),
+            "median_overhead_ns": median(overhead),
+        }
+    return {"portable_baseline": baseline, "variants": summary}
+
+
+def summarize(report):
+    """Return qualified statistics or raise without dropping any trial."""
+    try:
+        return _summarize(report)
+    except (KeyError, TypeError, IndexError, OverflowError) as error:
+        raise ValueError(f"Malformed comparative evidence: {error}") from error
