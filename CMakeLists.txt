@@ -112,6 +112,12 @@ if(MATHFORGE_BUILD_BENCHMARKS)
         if(Python_Interpreter_FOUND)
             add_test(NAME mathforge_benchmark_comparison
                 COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/test_compare.py")
+            if(UNIX)
+                add_test(NAME mathforge_benchmark_workers
+                    COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/test_worker.py"
+                        "$<TARGET_FILE:mathforge_bench>")
+                set_tests_properties(mathforge_benchmark_workers PROPERTIES TIMEOUT 120)
+            endif()
             add_test(NAME mathforge_benchmark_parity
                 COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/run.py"
                     "$<TARGET_FILE:mathforge_bench>" --check --all-targets --sizes 1 7 100 257)

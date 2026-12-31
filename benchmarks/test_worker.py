@@ -1,0 +1,167 @@
+"""Protocol tests with a stand-in ABI and lifecycle tests with the built module."""
+
+import json
+import os
+import signal
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import worker
+from run import MAX_PASSES, MAX_SIZE, WORKLOADS
+from worker_client import Worker, WorkerError
+
+MODULE = None
+
+
+class ProtocolTest(unittest.TestCase):
+    def setUp(self):
+        self.session = worker.Session()
+        self.native = Mock()
+        self.native.mf_targets.return_value = b"NEON SVE2"
+        self.native.mf_isa.return_value = b"NEON"
+        self.native.mf_backend.return_value = b"highway"
+        self.loader = patch.object(worker, "load_module", return_value=self.native)
+        self.loader.start()
+        self.addCleanup(self.loader.stop)
+
+    def send(self, op, **args):
+        request = {"version": 1, "id": 17, "op": op, "args": args}
+        response = worker.reply(self.session, json.dumps(request).encode())
+        self.assertEqual((response["version"], response["id"]), (1, 17))
+        return response
+
+    def ready(self):
+        self.assertIn("result", self.send("initialize", module="test.so"))
+        self.assertIn("result", self.send("prepare", size=17))
+        self.assertIn("result", self.send("parity"))
+
+    def rejected_batch(self):
+        self.assertIn("error", self.send("batch", workload="scan", passes=1))
+        self.native.mf_batch.assert_not_called()
+
+    def test_invalid_frames_and_version(self):
+        for line in (b"{", b"[]", b"\xff", b'{"version":2,"id":1,"op":"reset","args":{}}',
+                     b'{"version":true,"id":1,"op":"initialize","args":{"module":"x"}}',
+                     b'{"version":1,"id":true,"op":"reset","args":{}}'):
+            self.assertIn("error", worker.reply(self.session, line))
+        self.assertIsNone(self.session.module)
+        self.assertIn("error", self.send("prepare", size=7))
+        self.ready()
+        self.assertIn("error", self.send("initialize", module="other.so"))
+        self.assertIn("error", self.send("unknown"))
+        self.assertIn("error", self.send("shutdown", extra=True))
+        self.assertIn("result", self.send("shutdown"))
+        self.rejected_batch()
+
+    def test_failure_invalidates_parity(self):
+        self.ready()
+        self.native.mf_parity.return_value = False
+        self.assertIn("error", self.send("parity"))
+        self.rejected_batch()
+        self.native.mf_parity.return_value = True
+        self.send("parity")
+        self.native.mf_prepare.return_value = False
+        self.assertIn("error", self.send("prepare", size=8))
+        self.assertIn("error", self.send("parity"))
+        self.rejected_batch()
+
+    def test_target_change_and_mismatch(self):
+        self.ready()
+        selected = self.send("select", target="NEON")
+        self.assertEqual(selected["result"]["isa"], "NEON")
+        self.rejected_batch()
+        self.send("parity")
+        self.assertIn("error", self.send("select", target="SVE2"))
+        self.rejected_batch()
+        self.native.mf_select.assert_called_with(b"")
+
+    def test_ranges_and_native_batch_failure(self):
+        self.ready()
+        for passes in (False, 0, 1.5, MAX_PASSES + 1):
+            self.assertIn("error", self.send("batch", workload="scan", passes=passes))
+        self.assertIn("error", self.send("batch", workload="missing", passes=1))
+        self.native.mf_batch.assert_not_called()
+        self.native.mf_batch.return_value = False
+        self.assertIn("error", self.send("batch", workload="scan", passes=1))
+        self.native.mf_batch.assert_called_once_with(WORKLOADS.index("scan"), 1)
+        self.native.mf_batch.reset_mock()
+        self.rejected_batch()
+        for size in (True, 0, -1, MAX_SIZE + 1):
+            self.assertIn("error", self.send("prepare", size=size))
+        self.native.mf_prepare.assert_called_once_with(17)
+
+
+class LifecycleTest(unittest.TestCase):
+    def setUp(self):
+        if MODULE is None:
+            self.skipTest("pass the built mathforge_bench module for lifecycle tests")
+
+    def test_independent_persistent_workers(self):
+        with Worker(MODULE) as first, Worker(MODULE) as second:
+            self.assertNotEqual(first.info["pid"], second.info["pid"])
+            self.assertNotEqual(first.info["pid"], os.getpid())
+            self.assertEqual(first.info["workloads"], list(WORKLOADS))
+            first.prepare(257)
+            self.assertTrue(first.parity())
+            with self.assertRaises(worker.RequestError):
+                second.parity()
+            second.prepare(7)
+            with self.assertRaises(worker.RequestError):
+                second.batch("scan", 1)
+            self.assertTrue(second.parity())
+            for name in WORKLOADS:
+                first.batch(name, 1)
+            first.prepare(33)
+            with self.assertRaises(worker.RequestError):
+                first.batch("scan", 1)
+            first.parity()
+            first.select()
+            with self.assertRaises(worker.RequestError):
+                first.batch("scan", 1)
+            first.parity()
+            first.reset()
+            with self.assertRaises(worker.RequestError):
+                first.parity()
+            second.batch("summary", 2)
+            self.assertIsNone(first.process.poll())
+        for client in (first, second):
+            client.close()
+            self.assertEqual(client.process.returncode, 0)
+            self.assertEqual(client.channel.fileno(), -1)
+            with self.assertRaises(WorkerError):
+                client.prepare(1)
+
+    def test_abrupt_exit(self):
+        with Worker(MODULE) as client:
+            client.process.kill()
+            client.process.wait(timeout=5)
+            with self.assertRaises(WorkerError):
+                client.prepare(3)
+            self.assertEqual(client.channel.fileno(), -1)
+
+    def test_stopped_worker_times_out(self):
+        with Worker(MODULE) as client:
+            client.process.send_signal(signal.SIGSTOP)
+            _, status = os.waitpid(client.process.pid, os.WUNTRACED)
+            self.assertTrue(os.WIFSTOPPED(status))
+            client.timeout = 0.25
+            with self.assertRaises(TimeoutError):
+                client.prepare(17)
+            self.assertIsNotNone(client.process.returncode)
+            self.assertEqual(client.channel.fileno(), -1)
+
+    def test_early_exit_and_load_failure(self):
+        with self.assertRaisesRegex(ValueError, "early exit"):
+            with Worker(MODULE) as client:
+                raise ValueError("early exit")
+        self.assertIsNotNone(client.process.returncode)
+        with self.assertRaises(worker.RequestError):
+            Worker(MODULE / "missing.so")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
+        MODULE = Path(sys.argv.pop(1))
+    unittest.main()
