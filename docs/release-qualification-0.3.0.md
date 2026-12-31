@@ -1,7 +1,22 @@
 # MathForge 0.3.0 release readiness
 
-**Blocked pending maintainer qualification.** MAR-150 MF-A10. This is a
-preparation record. No artifact, benchmark result or CI gate is certified.
+**Published manually as a source release on 2026-12-31; not Forge-certified.**
+MAR-150 MF-A10. The historical preparation record below is retained for context.
+
+## Post-release reconciliation (MF-A10g)
+
+- Released revision: `72bebbde3a4b023fbd743ea658f073076a6540c7`.
+- Tag, release/0.3.0 and main matched at post-release verification.
+- Forge CI 0.12.12 Full local validation passed with native documentation warnings; two native test executions passed 34/34 each.
+- Termux Clang 21.1.8 portable and runtime-dispatch fallback SDKs passed installed and relocated consumer tests (12/12 total), including expected missing-component rejection.
+- Termux CPython 3.14 Android ARM64 wheel built and installed; version, dependency integrity, 10 Python tests and strict mypy passed. The wheel was not published.
+- Hosted publication run 52912944279 failed before runner steps due to GitHub billing restrictions. Product enrollment was also unavailable in the installed Forge CI version.
+- Manual GitHub release published the Python sdist, native SDK source archive and SHA256SUMS. Both downloaded archives subsequently passed checksum verification.
+- Linux wheels, hosted provenance and independent certification were not delivered. Actual accelerated backend execution, Pi performance, remaining deployment and compiler evidence are not established by these results.
+
+Release: https://github.com/markisrt4/libMathForge/releases/tag/v0.3.0
+
+The following historical audit and gate definitions are not a current certification claim. Outstanding acceleration and performance work is carried forward for v0.3.1.
 
 ## Audit before candidate changes
 
@@ -46,7 +61,7 @@ version when reported. Resolve unknown versions from the installed package
 records before qualification. These changes still require execution.
 The managed bootstrap, quality settings and onboarding refs are unchanged.
 
-## Remaining gates
+## Historical gate requirements
 
 | Gate | Required evidence | State |
 | --- | --- | --- |
