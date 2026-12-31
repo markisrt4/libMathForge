@@ -4,10 +4,11 @@
 #include <span>
 
 namespace mathforge::detail {
+/// Result and execution provenance of a finite-value scan.
 struct ScanResult {
-    bool finite;
-    const char* backend;
-    const char* target;
+    bool finite;         ///< Whether all samples are finite.
+    const char* backend; ///< Numerical backend used for the scan.
+    const char* target;  ///< Execution target selected by the backend.
 };
 
 inline bool portable_finite(std::span<const double> samples) {

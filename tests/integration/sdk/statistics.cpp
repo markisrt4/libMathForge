@@ -11,8 +11,7 @@
 int main() {
     std::array<double, 257> values{};
     std::iota(values.begin(), values.end(), 1.0);
-    if (mathforge::summarize(values).mean != 129 ||
-        mathforge::nearest_rank(values, 0.5) != 129) {
+    if (mathforge::summarize(values).mean != 129 || mathforge::nearest_rank(values, 0.5) != 129) {
         return 1;
     }
     values.back() = std::numeric_limits<double>::quiet_NaN();
