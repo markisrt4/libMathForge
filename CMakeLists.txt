@@ -117,6 +117,9 @@ if(MATHFORGE_BUILD_BENCHMARKS)
                     COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/test_worker.py"
                         "$<TARGET_FILE:mathforge_bench>")
                 set_tests_properties(mathforge_benchmark_workers PROPERTIES TIMEOUT 120)
+                add_test(NAME mathforge_benchmark_comparative
+                    COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/test_comparative.py")
+                set_tests_properties(mathforge_benchmark_comparative PROPERTIES SKIP_RETURN_CODE 77)
             endif()
             add_test(NAME mathforge_benchmark_parity
                 COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/run.py"
