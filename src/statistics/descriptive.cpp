@@ -8,8 +8,8 @@
 namespace mathforge {
 namespace {
 std::vector<double> sorted_copy(std::span<const double> samples) {
-    if (samples.empty() || !std::all_of(samples.begin(), samples.end(),
-                                       [](double x) { return std::isfinite(x); })) {
+    if (samples.empty() ||
+        !std::all_of(samples.begin(), samples.end(), [](double x) { return std::isfinite(x); })) {
         throw std::invalid_argument("Expected nonempty finite observations");
     }
     std::vector<double> sorted(samples.begin(), samples.end());
@@ -56,7 +56,7 @@ DescriptiveSummary summarize(std::span<const double> samples) {
         }
     }
     const auto mean = static_cast<double>((sum + correction) / samples.size() * scale);
-    return {samples.size(), sorted.front(), sorted.back(), mean, quantile(sorted, 0.5),
-            quantile(sorted, 0.95), quantile(sorted, 0.99)};
+    return {samples.size(),        sorted.front(),         sorted.back(),         mean,
+            quantile(sorted, 0.5), quantile(sorted, 0.95), quantile(sorted, 0.99)};
 }
 } // namespace mathforge

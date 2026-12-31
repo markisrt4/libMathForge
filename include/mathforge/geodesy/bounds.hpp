@@ -21,11 +21,12 @@ struct GeographicBounds {
 
 /** @brief Tight spherical-cap envelope. Touching either pole includes all longitudes. */
 [[nodiscard]] GeographicBounds spherical_cap_bounds(GeodeticPoint center, double radius_m,
-                                                     Sphere sphere);
+                                                    Sphere sphere);
 /** @brief Inclusive membership, with equivalent seam endpoints and pole longitudes.
  * Invalid rectangles or points return false. Altitude is ignored.
  */
 [[nodiscard]] bool bounds_contain(GeographicBounds bounds, GeodeticPoint point) noexcept;
-/** @brief Inclusive overlap of wrapped rectangles, including pole contact. Invalid returns false. */
+/** @brief Inclusive overlap of wrapped rectangles, including pole contact. Invalid returns false.
+ */
 [[nodiscard]] bool bounds_intersect(GeographicBounds first, GeographicBounds second) noexcept;
 } // namespace mathforge
