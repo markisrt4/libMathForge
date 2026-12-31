@@ -26,6 +26,9 @@ struct ScanExecution {
 
 ScanExecution scan_finite_report(std::span<const double> samples, ScanPreference preference);
 
+/// Report the automatic policy decision and actual execution.
+ScanExecution scan_finite_automatic_report(std::span<const double> samples);
+
 /// Resolve a preference using independent, current execution evidence.
 /// Predicates must not mutate affinity, vector length or target overrides.
 /// The result is valid only within the execution scope of these checks.
