@@ -1,7 +1,7 @@
 @PACKAGE_INIT@
 if(@MathForge_NEEDS_CPU@)
     include(CMakeFindDependencyMacro)
-    find_dependency(ForgePlatform 0.3 CONFIG COMPONENTS CPU)
+    find_dependency(ForgePlatform 0.4 CONFIG COMPONENTS CPU)
 endif()
 if(@MathForge_NEEDS_HIGHWAY@)
     include(CMakeFindDependencyMacro)
