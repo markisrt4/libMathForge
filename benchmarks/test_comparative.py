@@ -61,7 +61,10 @@ class ComparativeTest(unittest.TestCase):
         recorder.report.return_value = None
 
         def evidence(directory):
-            return {"profile": {"effective": directory.name, "compiler": "fixture"},
+            return {"profile": {"effective": directory.name, "compiler": "fixture",
+                                "target": "Linux/aarch64", "configuration": "Release",
+                                "compiler_target": "", "mathforge": "0.3.0",
+                                "backend": "portable" if directory.name == "portable" else "highway"},
                     "commands": {"native.cpp": "c++"}}
 
         self.factory = stack.enter_context(patch.object(subject, "Worker", side_effect=module))
@@ -105,6 +108,8 @@ class ComparativeTest(unittest.TestCase):
         report = self.compare(repetitions=1, max_retries=1)
         self.assertTrue(report["complete"])
         self.assertEqual(report["retries_used"], 1)
+        summary = subject.summarize(json.loads(json.dumps(report)))
+        self.assertEqual(summary["variants"][summary["portable_baseline"]]["rejected"], 1)
         first, _, retry = report["attempts"]
         self.assertEqual(first["controller"]["reason"], "affinity_changed")
         self.assertEqual(first["worker"]["measured"]["native_elapsed_ns"], 2)
