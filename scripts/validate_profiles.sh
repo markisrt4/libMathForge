@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Optional argument: installed native ForgePlatform 0.3 prefix.
+# Optional argument: installed native ForgePlatform 0.4 prefix.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 work="$(mktemp -d "${TMPDIR:-/tmp}/mathforge-profiles.XXXXXXXX")"
@@ -46,7 +46,7 @@ if [[ $# -gt 0 ]]; then
         configure_profile "sdk-$profile" "$profile" "${sdk[@]}"
         report="$work/sdk-$profile/mathforge-profile-Release.txt"
         grep -Fxq "effective=$profile" "$report"
-        grep -q '^provider=ForgePlatform-0\.3\.' "$report"
+        grep -q '^provider=ForgePlatform-0\.4\.' "$report"
         commands="$work/sdk-$profile/compile_commands.json"
         if grep -Eq '^compiler=(GNU|Clang|AppleClang) ' "$report"; then
             grep -q -- '-ffp-contract=off' "$commands"
