@@ -15,3 +15,6 @@ config = "Doxyfile"
 compilers = ["gcc", "clang"]
 configurations = ["Debug"]
 sanitizers = ["none"]
+
+[native.testing]
+gtest = "system"
