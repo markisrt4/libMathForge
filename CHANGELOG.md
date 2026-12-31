@@ -10,8 +10,8 @@
   parity checks, rejection evidence and offline report validation.
 - Add strict comparative regression qualification and independent native
   build comparisons.
-- Record 450 accepted comparative measurements across Ubuntu x86-64 and
-  Android ARM64, with zero rejected measurements.
+- Record 675 accepted comparative measurements across Ubuntu x86-64,
+  Android ARM64 and Raspberry Pi 5 ARM64, with zero rejected measurements.
 - Measure finite scan improvements of 59.40% with Ubuntu AVX2 and
   37.45% with Android compiler optimization over their portable baselines.
   Android default Highway SVE2_128 improves 18.55%.
@@ -23,7 +23,9 @@
 - Pass all seven Termux profile, SDK and Python qualification gates and
   34 native unit tests at revision 2f3c688. Native documentation warnings
   remain nonblocking.
-- Raspberry Pi 5 qualification is pending. Pi 4, SME kernel acceleration
+- Record Pi 5 Highway NEON scan throughput 15.87% below portable,
+  with all 18 reported standalone parity records passing.
+- Raspberry Pi 5 SDK and wheel qualification is pending. Pi 4, SME kernel acceleration
   and intelligent per-kernel dispatch remain deferred.
 
 See [performance evidence](docs/benchmarks.md) and
