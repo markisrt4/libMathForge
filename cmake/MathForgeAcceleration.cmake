@@ -24,13 +24,13 @@ function(mathforge_configure_acceleration)
     set(MathForge_NEEDS_CPU OFF PARENT_SCOPE)
     if(MATHFORGE_PLATFORM STREQUAL "ON" OR
        (MATHFORGE_PLATFORM STREQUAL "AUTO" AND NOT MATHFORGE_PROFILE STREQUAL "portable"))
-        find_package(ForgePlatform 0.4 CONFIG QUIET COMPONENTS CPU)
+        find_package(ForgePlatform 0.4.2 CONFIG QUIET COMPONENTS CPU)
         if(ForgePlatform_FOUND AND TARGET ForgePlatform::CPU AND
            ForgePlatform_PROFILE_VERSION STREQUAL "1" AND COMMAND forge_platform_cpu_profile_v1)
             set(provider "ForgePlatform-${ForgePlatform_VERSION}")
             set(effective "${MATHFORGE_PROFILE}")
         elseif(MATHFORGE_PLATFORM STREQUAL "ON")
-            message(FATAL_ERROR "MathForge requires ForgePlatform 0.4 CPU with profile contract v1")
+            message(FATAL_ERROR "MathForge requires ForgePlatform 0.4.2 CPU with profile contract v1")
         endif()
     endif()
 
@@ -80,7 +80,11 @@ function(mathforge_configure_acceleration)
                 endif()
                 set(MathForge_NEEDS_HIGHWAY ON PARENT_SCOPE)
                 target_link_libraries(mathforge_statistics PRIVATE hwy::hwy ForgePlatform::CPU)
-                target_compile_definitions(mathforge_statistics PRIVATE MATHFORGE_USE_HIGHWAY=1)
+                target_compile_definitions(mathforge_statistics PRIVATE MATHFORGE_USE_HIGHWAY=1
+                    MATHFORGE_SCAN_COMPILER="${CMAKE_CXX_COMPILER_ID}"
+                    MATHFORGE_SCAN_COMPILER_VERSION="${CMAKE_CXX_COMPILER_VERSION}"
+                    MATHFORGE_SCAN_PROFILE="${effective}"
+                    MATHFORGE_SCAN_HIGHWAY_VERSION="${highway_version}")
                 # foreach_target.h re-includes this translation unit per target.
                 target_include_directories(mathforge_statistics PRIVATE
                     "${CMAKE_CURRENT_SOURCE_DIR}/src/statistics")
