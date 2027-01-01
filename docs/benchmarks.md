@@ -298,7 +298,7 @@ Offline validation requires the same module, profile and compile commands,
 distinct worker PIDs, and agreement among all requests and observations.
 The regular parity, thermal, affinity, retry and deployment identity
 checks still apply. A diagnostic speedup with `identity_eligible=false`
-cannot support policy generation. No result activates dispatch preferences.
+cannot support policy generation. Only a reviewed policy change can activate a preference.
 
 By default the controller prints full JSON. `--output` writes that evidence
 to a new file instead. `--summary-only` prints compact JSON with trial
@@ -427,6 +427,56 @@ well as IPC. It is distinct from the Forge Platform controller trial.
 The report retains actual backend and ISA labels, including scalar fallback.
 Matching observer affinity does not confirm worker placement. Qualification
 does not establish CPU isolation, stable clocks or statistical significance.
+
+## Retained Android evidence (MF-A12g.4b)
+
+Keep each full schema 2 report under
+`benchmarks/evidence/v<release>/<platform>-<architecture>/` as a gzip
+compressed JSON file. Include the workload, candidate and size in the
+filename. Store SHA-256 checksums of the compressed files in the adjacent
+`SHA256SUMS`. Preserve accepted and rejected attempts, raw build metadata
+and identity evidence. Keep new runs separate from archives cited by policy.
+Record the measured source revision with the decision.
+
+The [Android archive](../benchmarks/evidence/v0.4.0/android-aarch64/)
+was committed in `7ae090f`. The supplied source revision
+`c76002d33d7b72f55125404b645171f6e1ccbe42` is its parent. The JSON
+contains build commands and identities but no Git revision. The manifest
+verifies file integrity independently of that revision attribution.
+
+From the repository root, verify the compressed files and recompute results
+with the existing offline validator, without running benchmarks.
+
+```bash
+set -euo pipefail
+archive=benchmarks/evidence/v0.4.0/android-aarch64
+(cd "$archive" && sha256sum -c SHA256SUMS)
+for report in "$archive"/*.json.gz; do
+    gzip -dc "$report" | python3 benchmarks/compare.py /dev/stdin
+done
+```
+
+Each run compared explicit scalar and guarded Highway `NEON_WITHOUT_AES`
+in separate workers loading the same runtime-dispatch module. All three
+reports had 15 accepted trials per variant, zero rejections and zero
+retries. Both workers and the Python observer agreed on the complete
+deployment identity. All parity checks passed and all recorded warmups
+and measurements matched their requested backend and ISA.
+
+| Items | Median native speedup | Scalar relative MAD | NEON relative MAD | Decision |
+| ---: | ---: | ---: | ---: | --- |
+| 4,097 | 1.476889× | 27.87% | 14.00% | Portable |
+| 65,536 | 1.266161× | 13.26% | 15.76% | Portable |
+| 1,048,576 | 1.8415421791514643× | 0.6549% | 0.2726% | Guarded preference |
+
+Relative MAD is 100 times the median absolute deviation of accepted native
+rates divided by their median. At 1,048,576 items the medians were 3.3913
+and 6.2453 billion items/s for scalar and NEON respectively. Each trial
+used three warmup batches and one measured batch of 32 passes. The run
+was interleaved with a 70 °C cooldown gate. Observer affinity covered CPUs
+0–7. Worker placement was unconfirmed. The measurements compare explicit
+guarded paths, so automatic dispatch on the updated build still needs
+maintainer hardware qualification. See the [production decision](dispatch-policy.md#production-decision-mf-a12g4b).
 
 ## v0.3.1 comparative performance (MF-A11h.7)
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Prefer guarded Highway NEON_WITHOUT_AES for finite double scans of exactly
+  1,048,576 items on the qualified Android/aarch64 deployment and build.
+
 - Require Forge Platform 0.4.2 for SDK-enabled builds and verify the exact
   Python distribution version in comparative benchmark evidence.
 

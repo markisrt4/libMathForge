@@ -1,7 +1,7 @@
 # Numerical dispatch policy v1 (MF-A12b.1)
 
-This document defines the private selection contract for 0.4.0. It is not
-an executable policy or evidence of a qualified production implementation.
+This document defines the private selection contract for 0.4.0 and the
+first qualified production preference.
 The first kernel is the finite double scan shared by statistics operations.
 Public C++ and Python numerical contracts remain unchanged.
 
@@ -39,7 +39,31 @@ updates Highway internal state; do not describe it as side-effect-free.
 Retain test-only overrides in isolated benchmark processes and verify
 their interaction with the new selector before collecting new evidence.
 
-## Initial evidence inventory
+## Production decision (MF-A12g.4b)
+
+The [private production table](../src/statistics/scan_policy_table.hpp)
+prefers Highway `NEON_WITHOUT_AES` for a finite double scan of **exactly
+1,048,576 elements**. Both inclusive bounds are 1,048,576. The table is
+available only for Android/aarch64 Release with Forge Platform 0.4.2.
+The matcher requires Clang 21.1.8, the effective `runtime-dispatch`
+profile, Highway 1.4.0 and the exact complete deployment fingerprint
+in the [retained report](../benchmarks/evidence/v0.4.0/android-aarch64/scan-neon-qualified-1048576.json.gz).
+The [integrity manifest](../benchmarks/evidence/v0.4.0/android-aarch64/SHA256SUMS)
+covers the compressed bytes.
+
+The [qualification results](benchmarks.md#retained-android-evidence-mf-a12g4b)
+show a 1.841542× median native speedup at this size. The smaller runs had
+substantially higher relative dispersion. Neither those points nor any
+intervening or larger size receives a preference. This is a single measured
+point, with no inferred crossover or minimum speedup threshold.
+
+The thread-local cache stores the matched preference for one size. Each
+invocation still checks compiled availability, Forge Platform NEON FP
+eligibility and Highway support for `NEON_WITHOUT_AES`. Any failed guard
+selects portable. The scan result retains the actual implementation.
+Standalone and portable builds continue to use the portable path.
+
+## Historical evidence inventory
 
 See [comparative benchmarks](benchmarks.md) for the historical evidence
 and [CPU build profiles](acceleration.md) for the existing build contract.
