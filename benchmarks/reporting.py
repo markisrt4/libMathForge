@@ -99,7 +99,8 @@ def explicit_scan(variants, workload):
 def precision_baseline(report):
     variants = report["variants"]
     name, domain, n = report["workload"], report["input_range"], report["size"]
-    plan = precision_variants(name)
+    legacy = precision_variants(name, legacy=True)
+    plan = legacy if set(variants) == set(legacy) else precision_variants(name)
     require(set(variants) == set(plan) and (domain in EXPONENTS or (name in NORMS and domain in RANGES)),
             "Invalid precision comparison")
     baseline = variants["fp64"]
@@ -120,7 +121,7 @@ def precision_baseline(report):
                 "Mismatched precision fixture")
         require(probe["scale_exponent"] == exponent(domain, FORMATS[fmt]), "Invalid input scale")
         seed = fixture(width, domain, FORMATS[fmt])
-        paths = routing(seed, width, FORMATS[fmt], n) if method == "guarded" else None
+        paths = routing(seed, width, FORMATS[fmt], n, method)
         require(probe.get("method") == method and probe.get("routing") == paths,
                 "Invalid algorithm or range utilization")
         expected = oracle(name, seed, n, 180)

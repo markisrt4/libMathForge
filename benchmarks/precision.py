@@ -25,15 +25,25 @@ METHODS = ("robust", "scaled", "guarded")
 RANGES = ("mixed", "boundary", "heterogeneous")
 
 
-def variants(name):
+NORMALIZATIONS = NORMS[1:]
+HYBRIDS = ("hybrid", "hybrid_unit")
+ROUTES = ("direct", "scaled", "robust")
+
+
+def variants(name, *, legacy=False):
     result = {key: (key, "robust" if name in NORMS else None) for key in FORMATS}
     if name in NORMS:
         result.update({f"{key}_{method}": (key, method)
                        for method in METHODS[1:] for key in FORMATS})
+    if name in NORMALIZATIONS and not legacy:
+        result.update({f"{key}_{method}": (key, method)
+                       for method in HYBRIDS for key in FORMATS})
     return result
 
 
 def operation(name, method):
+    if method in HYBRIDS:
+        return 19 + len(HYBRIDS) * NORMALIZATIONS.index(name) + HYBRIDS.index(method)
     if name in NORMS:
         return 10 + 3 * NORMS.index(name) + METHODS.index(method)
     return tuple(SHAPES).index(name)
@@ -65,15 +75,34 @@ def range_fixture(width, domain, fmt):
     return rows
 
 
-def routing(seed, width, fmt, size):
+def routing(seed, width, fmt, size, method="guarded"):
+    if method != "guarded" and method not in HYBRIDS:
+        return None
     low, high = bounds(fmt)
-    flags = []
+    counts = dict.fromkeys(ROUTES, 0)
+    cycles, tail = divmod(size, len(seed) // width)
     for i in range(0, len(seed), width):
         values = [abs(x) for x in seed[i:i+width] if x]
-        flags.append(bool(values) and all(low <= x <= high for x in values))
-    cycles, tail = divmod(size, PERIOD)
-    direct = cycles * sum(flags) + sum(flags[:tail])
-    return {"direct": direct, "fallback": size-direct, "direct_fraction": direct/size}
+        if values and all(low <= x <= high for x in values):
+            route = "direct"
+        elif values and all(map(math.isfinite, values)):
+            route = "scaled"
+        else:
+            route = "robust"
+        counts[route] += cycles + (i // width < tail)
+    direct = counts["direct"]
+    if method == "guarded":
+        return {"direct": direct, "fallback": size-direct, "direct_fraction": direct/size}
+    return {**counts, **{key+"_fraction": value/size for key, value in counts.items()}}
+
+
+def hybrid_counts(module, inputs, width):
+    counter = module.mf_hybrid_counts
+    counter.argtypes = [ct.c_size_t, ct.c_size_t, ct.c_void_p, ct.c_size_t, ct.POINTER(ct.c_size_t)]
+    counter.restype = None
+    counts = (ct.c_size_t * len(ROUTES))()
+    counter(inputs.itemsize, width, inputs.buffer_info()[0], len(inputs)//width, counts)
+    return dict(zip(ROUTES, counts, strict=True))
 
 
 def exponent(domain, fmt):
@@ -237,12 +266,17 @@ class Experiment:
                          "fixture_period": PERIOD, "scale_exponent": exponent(domain, self.fmt)}
         if method:
             self.evidence["method"] = method
-        if method == "guarded":
+        paths = routing(seed, width, self.fmt, size, method)
+        if method in HYBRIDS:
+            native = hybrid_counts(module, self.inputs, width)
+            if any(native[key] != paths[key] for key in ROUTES):
+                raise ValueError("Native hybrid routing differs from fixture prediction")
+            self.evidence["routing"] = paths
+        elif method == "guarded":
             counter = module.mf_direct_count
             counter.argtypes = [ct.c_size_t, ct.c_size_t, ct.c_void_p, ct.c_size_t]
             counter.restype = ct.c_size_t
             direct = counter(source.itemsize, width, self.inputs.buffer_info()[0], size)
-            paths = routing(seed, width, self.fmt, size)
             if direct != paths["direct"]:
                 raise ValueError("Native range guard differs from fixture prediction")
             self.evidence["routing"] = paths
