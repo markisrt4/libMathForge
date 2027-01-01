@@ -370,3 +370,59 @@ component indices, the entire input and output as most-significant-byte-first
 hexadecimal bit patterns and the Decimal reference strings. Re-run with the
 recorded seed and at least row index plus one samples to regenerate that
 input. Retain the original sample count to reproduce the full distribution.
+
+## External normalization qualification (MF-O09b)
+
+Add `--external` to the standalone numerical campaign. The default run
+still needs no NumPy or SciPy. The external run requires NumPy. SciPy
+enables BLAS and Rotation, and threadpoolctl identifies loaded runtimes.
+The reference environment uses NumPy 2.6.0, SciPy 1.18.1, mpmath 1.4.1,
+threadpoolctl 3.8.0 and Forge Platform 0.4.2. These are research environment
+versions only. The oracle continues to use Decimal independently of mpmath.
+
+With the benchmark module built above and the research environment active,
+run the optional regression cases and a small comparison.
+
+```bash
+python3 benchmarks/test_precision.py
+python3 benchmarks/test_worker.py "$build/mathforge_bench.so" LifecycleTest.test_optional_external_campaign
+python3 benchmarks/qualify_normalization.py "$build/mathforge_bench.so" \
+    --external --seed 811 --samples 6 --output "$build/external-smoke.json"
+python3 benchmarks/qualify_normalization.py "$build/mathforge_bench.so" \
+    --external --seed 811 --samples 4096 --output "$build/external-811.json"
+```
+
+The same generated array feeds all native methods and a read-only NumPy
+view for every domain, width and format. Each batch gains an `external`
+mapping alongside the existing `methods`. The campaign checks oracle
+convergence at both output widths. No time or speedup is measured.
+
+| Adapter | Operation and observed precision |
+| --- | --- |
+| numpy_norm | Divide each row by its NumPy Euclidean norm along the component axis. |
+| numpy_scaled | Divide by the maximum absolute component, then divide the scaled coordinates by their Euclidean norm. Record scale, coordinates and norm dtypes. |
+| scipy_blas | Call snrm2 for FP32 or dnrm2 for FP64 per row. Record the wrapper return type and use the BLAS routine's declared result precision for the divisor. |
+| scipy_rotation | Supply WXYZ explicitly and request WXYZ without sign canonicalization. Record serialized quaternion storage dtype when exposed and the actual as_quat output dtype. Three-component rows are unsupported. |
+
+Internal arithmetic precision is opaque where the library does not expose
+it. In particular, `internal_arithmetic_dtype: null` for Rotation means
+unknown. Storage and returned arrays cannot establish accumulator precision.
+Read ULP and rounding statistics at **output** precision. A promoted result
+is scored directly in binary64 and retains 64-bit output patterns alongside
+the original 32-bit inputs. Compare absolute errors across different widths.
+
+Check status before comparing distributions. `unsupported` includes a reason.
+Rotation exceptions on individual inputs produce `partial` or `rejected`
+with original row indices, reasons and the first rejected input's bits.
+Only returned rows have output metrics. Check `returned_rows` against `rows`
+and the rejected list. A `complete` adapter may return nonfinite values or
+unexpected zeros. These remain in the shared counts and retained cases.
+Numerical warnings from NumPy are suppressed locally while scoring the
+actual IEEE results. The campaign imposes no accuracy threshold.
+
+`external_runtime` records installed versions, NumPy runtime diagnostics,
+the native CPU snapshot, thread environment controls and threadpoolctl's
+loaded library paths, versions, threading layers and thread counts where
+available. Missing diagnostics do not establish an absent capability.
+A loaded BLAS or SIMD feature does not prove execution of a particular
+kernel. The campaign does not change thread counts.
