@@ -44,7 +44,12 @@ def collect(path):
         if remarks != cost["remarks"]:
             raise ValueError("Changed LTO remarks")
         meta["cost"] = cost
-        if "algorithm" in meta:
+        if "algorithm_controls" in meta:
+            modes = meta["algorithm_controls"].split(",")
+            meta["algorithm_controls"] = dict(zip(algorithm_evidence.CALLERS, modes, strict=True))
+            meta["edges"] = algorithm_evidence.collect_edges(
+                algorithm_evidence.CALLERS, lines, listing.decode(errors="replace"), directory, remarks, path)
+        elif "algorithm" in meta:
             meta["edges"] = algorithm_evidence.collect(
                 meta["algorithm"], lines, listing.decode(errors="replace"), directory, remarks)
         # Production and private copies have the same source basenames. Use
@@ -56,7 +61,9 @@ def collect(path):
 
 def label(meta):
     suffix = "-"+meta["lto"] if "lto" in meta else ""
-    if "algorithm" in meta:
+    if "algorithm_controls" in meta:
+        suffix += "-ecef-"+"-".join(meta["algorithm_controls"][k] for k in algorithm_evidence.CALLERS)
+    elif "algorithm" in meta:
         suffix += "-"+meta["algorithm"]+"-"+meta["algorithm_inline"]
     return meta["level"]+"-"+meta["inline"]+suffix
 
@@ -112,9 +119,16 @@ def flags(unit, command, meta, family=None):
         args = lto_options(unit, args, meta, family)
     elif "-fno-lto" not in args or any(a.startswith("-flto") for a in args):
         raise ValueError(f"{unit} expected SDK LTO disablement")
-    controlled = "algorithm" in meta and unit != "precision.cpp"
+    controls = meta.get("algorithm_controls")
+    controlled = ("algorithm" in meta or controls is not None) and unit != "precision.cpp"
     expected = []
-    if controlled:
+    if controlled and controls is not None:
+        expected = [f"-DMF_ALGORITHM_{key}={value}" for key, value in controls.items()]
+        if "forced" in controls.values() and family != "Clang":
+            raise ValueError("Forced algorithm inlining requires Clang")
+        if "-g" not in args:
+            raise ValueError(f"{unit} missing combined inline debug evidence flag")
+    elif controlled:
         expected = ["-DMF_ALGORITHM_TARGET_"+meta["algorithm"]+"=1",
                     "-DMF_ALGORITHM_"+meta["algorithm_inline"].upper()+"=1"]
         if meta["algorithm_inline"] == "forced" and family != "Clang":
@@ -204,11 +218,22 @@ def validate(variants, workload=None):
     identities, pids, modules = {}, set(), set()
     algorithms = {}
     axis = None
+    default = "default"
     common = None
     for name, row in variants.items():
         meta, profile = row["study"], row["profile"]
         level, mode = meta["level"], meta["inline"]
-        if any(k in meta for k in ("algorithm", "algorithm_inline", "edges")):
+        if "algorithm_controls" in meta:
+            if workload != "geodetic_to_ecef" or "lto" not in meta or "algorithm" in meta or "algorithm_inline" in meta:
+                raise ValueError("Combined controls require forward ECEF and an explicit LTO mode")
+            algorithm_evidence.combined(meta)
+            current = (level, mode, meta["lto"], "combined")
+            if axis is not None and axis != current:
+                raise ValueError("Combined controls require fixed optimization, helper inlining and LTO")
+            axis = current
+            default = ("default",)*len(algorithm_evidence.CALLERS)
+            algorithms[tuple(meta["algorithm_controls"][k] for k in algorithm_evidence.CALLERS)] = name
+        elif any(k in meta for k in ("algorithm", "algorithm_inline", "edges")):
             if workload != "geodetic_to_ecef" or "lto" not in meta:
                 raise ValueError("Algorithm study requires forward ECEF and explicit LTO mode")
             algorithm_evidence.assessment(meta)
@@ -249,9 +274,9 @@ def validate(variants, workload=None):
     if len(pids) != len(variants) or len(modules) != len(variants):
         raise ValueError("Expected isolated compiler workers and distinct modules")
     if algorithms:
-        if len(algorithms) != len(variants) or "default" not in algorithms:
+        if len(algorithms) != len(variants) or default not in algorithms:
             raise ValueError("Include a matched algorithm default baseline")
-        return algorithms["default"]
+        return algorithms[default]
     levels, modes, ltos = zip(*identities)
     if len(set(ltos)) > 1:
         if len(set(levels)) != 1 or len(set(modes)) != 1 or "disabled" not in ltos:

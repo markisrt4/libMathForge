@@ -312,7 +312,10 @@ def _summarize(report):
             meta = variant["study"]
             require(deployment["identity_status"] not in ("deployment_mismatch", "build_mismatch"),
                     "Compiler deployment mismatch")
-            if "algorithm" in meta:
+            if "algorithm_controls" in meta:
+                summary[name]["algorithm_controls"] = compiler_study.algorithm_evidence.compare_controls(
+                    meta, variants[baseline]["study"])
+            elif "algorithm" in meta:
                 assessment = compiler_study.algorithm_evidence.assessment
                 outcome = assessment(meta)
                 original = assessment(variants[baseline]["study"])["observed"]
