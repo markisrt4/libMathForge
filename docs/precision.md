@@ -313,3 +313,60 @@ for job in range_normalize range_quaternion; do
     python3 benchmarks/compare.py "$report" --summary-only
 done
 ```
+
+## Standalone normalization qualification (MF-O08d.11b)
+
+Use the native benchmark module from the maintainer build above. This
+campaign calls each kernel once per batch without clocks, worker scheduling
+or speedup calculations. It writes a separate numerical report. Keep it
+with the revision and module build records. Use the existing comparative
+runner for performance measurements.
+
+```bash
+ctest --test-dir "$build" -R '^mathforge_benchmark_(precision|workers)$' \
+    --output-on-failure --no-tests=error
+python3 benchmarks/qualify_normalization.py "$build/mathforge_bench.so" \
+    --seed 811 --samples 6 --output "$build/normalization-smoke.json"
+python3 benchmarks/qualify_normalization.py "$build/mathforge_bench.so" \
+    --seed 811 --samples 4096 --output "$build/normalization-811.json"
+```
+
+The default is 1024 rows per domain, width and format. Each of 24 batches
+shares its rows across robust, scaled, guarded, hybrid and hybrid_unit.
+Six rows exercise a full guard-boundary cycle. Larger samples extend the
+same stream. Memory grows with rows in one batch. Decimal checks of extreme
+exponents can take substantially longer than ordinary cases.
+
+The generator writes IEEE binary32 or binary64 sign, exponent and fraction
+bits directly. The seed, domain, format and width select independent Python
+random streams. Retain the recorded Python version and module SHA-256 for
+reproduction. Use the same floating-point environment with gradual underflow.
+
+- Ordinary rows use unbiased exponents −2 through 1. Broad rows draw
+  independent exponents uniformly across the normal range.
+- Subnormal rows use nonzero random significands. Near-overflow rows put
+  one or two components in the highest finite exponent bin. Some true
+  lengths exceed the format even though the directions are representable.
+- Mixed rows combine large, subnormal and ordinary components. Boundary
+  rows cycle through both guard limits and their immediate neighbors.
+  Signs and component positions vary in all domains.
+
+Each row receives both Decimal evaluations described above. A relative
+disagreement above 1e-90 or any disagreement in rounded rank aborts the
+campaign. Convergence is evidence of stability at these precisions and
+cannot establish exact rounding in every possible case.
+
+Read `results` by workload, format and domain. Each method reports the
+rounding metrics above over every component in its batch. `ulp_percentiles`
+uses nearest ranks (ceiling of probability times finite count) for p50,
+p90, p95 and p99. Nonfinite components remain in the correctly rounded
+fraction denominator. They are excluded from ULP statistics, which are
+null if no finite component remains. Inspect `nonfinite` alongside the
+distribution. No universal ULP limit or performance qualification applies.
+
+`worst` retains the first maximum finite ULP case. `first_nonfinite`
+separately retains the first invalid output. Each gives zero-based row and
+component indices, the entire input and output as most-significant-byte-first
+hexadecimal bit patterns and the Decimal reference strings. Re-run with the
+recorded seed and at least row index plus one samples to regenerate that
+input. Retain the original sample count to reproduce the full distribution.
