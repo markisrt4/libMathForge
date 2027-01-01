@@ -193,7 +193,7 @@ def rounded_decimal(steps, fmt):
     return D.from_float(-value if steps < 0 else value)
 
 
-def errors(values, expected, fmt):
+def errors(values, expected, fmt, *, distances=None):
     absolute, relative, ulps = [], [], []
     adjusted_absolute, adjusted_relative = [], []
     correct = rounds_to_zero = unexpected_zero = 0
@@ -201,6 +201,8 @@ def errors(values, expected, fmt):
         target = reference_rank(ref, fmt)
         rounds_to_zero += int(ref != 0 and target == 0)
         if not math.isfinite(actual):
+            if distances is not None:
+                distances.append(None)
             continue
         observed = D.from_float(actual)
         delta = abs(observed - ref)
@@ -209,6 +211,8 @@ def errors(values, expected, fmt):
             relative.append(float(delta / abs(ref)))
         distance = abs(rank(actual, fmt) - target)
         ulps.append(distance)
+        if distances is not None:
+            distances.append(distance)
         correct += int(distance == 0)
         unexpected_zero += int(actual == 0 and target != 0)
         rounded = rounded_decimal(target, fmt)
@@ -268,6 +272,13 @@ def environment(module):
             "simd": cpu}
 
 
+def precision_kernel(module):
+    invoke = module.mf_precision
+    invoke.argtypes = [ct.c_size_t, ct.c_size_t, ct.c_void_p, ct.c_void_p, ct.c_size_t, ct.c_size_t]
+    invoke.restype = ct.c_bool
+    return invoke
+
+
 class Experiment:
     def __init__(self, module, name, domain, precision, size):
         self.name = name
@@ -283,9 +294,7 @@ class Experiment:
         check = oracle(name, seed, size, 180)
         if any(abs(a-b) > abs(b)*D("1e-90") for a, b in zip(self.reference, check, strict=True)):
             raise ValueError("Unstable decimal reference")
-        self.invoke = module.mf_precision
-        self.invoke.argtypes = [ct.c_size_t, ct.c_size_t, ct.c_void_p, ct.c_void_p, ct.c_size_t, ct.c_size_t]
-        self.invoke.restype = ct.c_bool
+        self.invoke = precision_kernel(module)
         self.args = (self.op, source.itemsize, self.inputs.buffer_info()[0], self.outputs.buffer_info()[0], size)
         self.evidence = {**environment(module), "format": precision, "range": domain,
                          "buffer_bytes": (len(self.inputs)+len(self.outputs))*source.itemsize,
