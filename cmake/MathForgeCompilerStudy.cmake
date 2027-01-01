@@ -1,0 +1,42 @@
+# Only the local benchmark module and its precision object get study options.
+set(MATHFORGE_BENCH_INLINE off CACHE STRING "Normalization helper study: off/default/noinline/forced")
+set_property(CACHE MATHFORGE_BENCH_INLINE PROPERTY STRINGS off default noinline forced)
+
+function(mathforge_compiler_study)
+    if(MATHFORGE_BENCH_INLINE STREQUAL "off")
+        return()
+    endif()
+    if(NOT MATHFORGE_BENCH_INLINE MATCHES "^(default|noinline|forced)$" OR
+       NOT TARGET mathforge_bench OR NOT MATHFORGE_PLATFORM STREQUAL "ON" OR
+       NOT MATHFORGE_PROFILE MATCHES "^(portable|auto-vectorized)$" OR
+       NOT CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$" OR MSVC OR
+       CMAKE_CROSSCOMPILING OR NOT UNIX OR NOT CMAKE_BUILD_TYPE STREQUAL "Release")
+        message(FATAL_ERROR "Compiler study requires native UNIX Release benchmarks, GCC/Clang, Forge Platform ON and portable/auto-vectorized")
+    endif()
+    if(NOT CMAKE_OBJDUMP)
+        find_program(CMAKE_OBJDUMP NAMES llvm-objdump objdump REQUIRED)
+    endif()
+    string(TOUPPER "${MATHFORGE_BENCH_INLINE}" mode)
+    target_compile_definitions(mathforge_precision PRIVATE "MF_STUDY_${mode}=1")
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(mathforge_precision PRIVATE -fopt-info-inline-optimized-missed
+            -fopt-info-vec-optimized -fopt-info-vec-missed)
+    else()
+        foreach(kind Rpass Rpass-missed Rpass-analysis)
+            target_compile_options(mathforge_precision PRIVATE "-${kind}=inline|loop-vectorize|slp-vectorizer")
+        endforeach()
+    endif()
+    file(SHA256 "${CMAKE_CXX_COMPILER}" compiler_hash)
+    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/compiler-study.txt" CONTENT
+"inline=${MATHFORGE_BENCH_INLINE}
+compiler_path=${CMAKE_CXX_COMPILER}
+compiler_sha256=${compiler_hash}
+cmake=${CMAKE_VERSION}
+generator=${CMAKE_GENERATOR}
+objdump=${CMAKE_OBJDUMP}
+")
+    add_custom_command(TARGET mathforge_bench POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" "-DTOOL=${CMAKE_OBJDUMP}" "-DMODULE=$<TARGET_FILE:mathforge_bench>"
+            -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/MathForgeDisassemble.cmake"
+        VERBATIM)
+endfunction()

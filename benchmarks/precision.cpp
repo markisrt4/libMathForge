@@ -151,8 +151,23 @@ template <class T, Size width> T scaled_length(const T* v, T scale, T* ratios) {
     return std::sqrt(sum);
 }
 
+// Only this call boundary varies. norm_pass stays addressable by the kernel table.
+#if defined(MF_STUDY_NOINLINE)
+#if !__has_attribute(noinline)
+#error "Compiler does not support noinline"
+#endif
+#define MF_LENGTH_INLINE __attribute__((noinline))
+#elif defined(MF_STUDY_FORCED)
+#if !__has_attribute(always_inline)
+#error "Compiler does not support always_inline"
+#endif
+#define MF_LENGTH_INLINE inline __attribute__((always_inline))
+#else
+#define MF_LENGTH_INLINE
+#endif
+
 // For hybrid_unit, return the denominator and numerator in the same scaled coordinates.
-template <class T, Size width, Method method> T magnitude(const T*& v, T* ratios) {
+template <class T, Size width, Method method> MF_LENGTH_INLINE T magnitude(const T*& v, T* ratios) {
     if constexpr (method == Method::robust) {
         return robust<T, width>(v);
     } else if constexpr (method == Method::guarded) {
@@ -181,6 +196,8 @@ template <class T, Size width, Method method> T magnitude(const T*& v, T* ratios
         return scale * length;
     }
 }
+
+#undef MF_LENGTH_INLINE
 
 template <class T, Size width, Method method, bool normalize = true>
 void norm_pass(const T* in, T* out, Size n) {

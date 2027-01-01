@@ -33,3 +33,22 @@ Its portable-baseline and FP64-baseline rules cannot distinguish multiple
 inlining builds of one profile or compare one fixed precision across builds.
 Use a separate opt-in comparison identity and reuse the worker, scheduler,
 attempt ledger and offline statistics. Keep deployment policy unchanged.
+
+## MF-O05b inlining and specialization
+
+Use independent fresh Release directories with the SDK enabled and
+`MATHFORGE_BUILD_BENCHMARKS=ON`. The default `MATHFORGE_BENCH_INLINE=off`
+leaves standard builds unchanged. The opt-in settings `default`, `noinline`
+and `forced` control only the templated magnitude helper inside norm_pass.
+The latter two require GCC/Clang attribute support. They do not globally
+change library or standard math inlining. All study builds also apply the
+same SDK profile to native.cpp. No new operation IDs or runtime branches
+are needed. Look for the float and double specializations with widths 3
+and 4 and the robust, scaled, guarded, hybrid and hybrid_unit strategies.
+
+Keep verbose build output as compiler.log beside compile_commands.json.
+The precision object requests inline and vectorization remarks. Archive
+compiler-study.txt, the linked module, compiler-study.asm and the paired
+compiler-study.sha256 digests. Inspect calls inside norm_pass and compare
+them with compiler decisions. A missing standalone magnitude symbol alone
+does not prove inlining. Module bytes include headers, symbols and padding.
