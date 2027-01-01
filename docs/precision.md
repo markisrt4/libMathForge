@@ -111,7 +111,7 @@ rounding regressions are in `benchmarks/test_precision.py`.
 
 Each variant retains the first period of observed results (or the whole
 reduction), effective input exponent, worker SIMD snapshot and long double
-limits. Errors are maxima over these components. Absolute errors use output
+limits. Error maxima and counts cover these retained components. Absolute errors use output
 units. The decimal string retains values below binary64 range. Relative errors
 exclude zero references. ULP counts are representable steps from the directly
 rounded reference, with nearest-even ties and signed zeros collapsed.
@@ -133,6 +133,43 @@ are sampled in the worker before timing. Observer affinity is separate.
 adjacent compiler.log. Null means no log and an empty list means no matching
 lines. Preserve the full clean-build log, compile commands and disassembly.
 Keep the log with its original build to avoid attributing stale diagnostics.
+
+### Rounding evidence (MF-O08d.11a)
+
+For each retained component let x be the observed output, r the high-precision
+Decimal mathematical reference and t the nearest representable value to r
+in the worker format, with ties to even. The oracle rounds directly to the
+binary rank, avoiding an intermediate binary64 rounding for FP32. Both
+signs of zero compare equal.
+
+| Field in `errors` | Definition |
+| --- | --- |
+| `max_absolute`, `max_absolute_decimal` | Largest absolute difference between x and r, also retained as a decimal string |
+| `max_relative` | Largest absolute difference from r divided by abs(r), excluding r = 0 |
+| `max_ulp` | Largest distance from x to t in representable steps |
+| `correctly_rounded_count`, `correctly_rounded_fraction` | Number of finite outputs equal to t and that count divided by all retained components |
+| `nonzero_rounded_to_zero` | Number of nonzero r with t = 0, independent of the observed output |
+| `unexpected_zero` | Number of zero outputs with nonzero t |
+| `max_rounding_adjusted_absolute` | Largest absolute difference between x and t |
+| `max_rounding_adjusted_relative` | Largest absolute difference from t divided by abs(t), excluding t = 0 |
+
+For example, a normalized component half the minimum positive subnormal
+rounds to zero. Returning zero contributes 1 to mathematical relative error,
+zero to adjusted absolute error and no adjusted relative sample. Returning
+zero for the minimum subnormal itself counts as unexpected and costs one ULP.
+
+Maxima exclude nonfinite outputs and are null without eligible samples.
+The fraction is null for an empty sample. Counts cover the probe, without
+multiplying by repetitions or passes. Finite Decimal precision limits
+certainty near exact rounding boundaries. Agreement with this oracle
+does not prove correct rounding for every input or test the sign of zero.
+The existing parity screen is unchanged.
+
+Run `python3 benchmarks/compare.py "$report" --summary-only` to replay
+schema 2 evidence. Replay checks the recorded metrics against retained
+observations and the regenerated oracle. Reports with the original six
+error fields receive the additional metrics in the returned summary.
+The archive remains unchanged. Partial metric sets fail validation.
 
 ### Maintainer commands
 
