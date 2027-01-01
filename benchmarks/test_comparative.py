@@ -3,9 +3,11 @@
 import json
 import sys
 import unittest
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stdout
 from importlib.metadata import version
+from io import StringIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 import comparative as subject
@@ -115,6 +117,20 @@ class ComparativeTest(unittest.TestCase):
             row = summary["variants"][target]
             self.assertEqual(row["requested"]["isa"], row["isa"])
             self.assertFalse(row["identity_eligible"])
+
+    def test_cli_separates_evidence_from_summary(self):
+        report = self.explicit()
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "full.json"
+            argv = ["comparative.py", "bench.so", "--workload", "scan", "--size", "7",
+                    "--targets", "scalar", "AVX2", "--output", str(path), "--summary-only"]
+            with (patch.object(sys, "argv", argv), patch.object(subject, "compare", return_value=report),
+                  redirect_stdout(StringIO()) as stream):
+                self.assertEqual(subject.main(), 0)
+            self.assertIn("attempts", json.loads(path.read_text()))
+            brief = json.loads(stream.getvalue())
+            self.assertNotIn("attempts", brief)
+            self.assertEqual(brief["variants"]["AVX2"]["isa"], "AVX2")
 
     def test_unavailable_explicit_target(self):
         with self.assertRaisesRegex(ValueError, "Unavailable"):

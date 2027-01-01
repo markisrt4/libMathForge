@@ -7,10 +7,10 @@ from statistics import median
 
 if __package__:
     from .deployment import reconcile_group
-    from .reporting import build_key, portable, positive, summarize
+    from .reporting import build_key, concise, portable, positive, summarize
 else:
     from deployment import reconcile_group
-    from reporting import build_key, portable, positive, summarize
+    from reporting import build_key, concise, portable, positive, summarize
 
 
 def rate(row):
@@ -68,6 +68,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("portable", type=Path)
     parser.add_argument("candidates", type=Path, nargs="*")
+    parser.add_argument("--summary-only", action="store_true", help="show concise schema 2 results")
     args = parser.parse_args()
     reference = json.loads(args.portable.read_text())
     if reference.get("schema") == 2:
@@ -75,6 +76,8 @@ if __name__ == "__main__":
             parser.error("Schema 2 comparisons contain all variants in one file")
         try:
             output = summarize(reference)
+            if args.summary_only:
+                output = concise(reference, output)
         except ValueError as error:
             parser.error(str(error))
     else:

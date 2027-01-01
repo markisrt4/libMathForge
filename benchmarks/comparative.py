@@ -10,12 +10,12 @@ from pathlib import Path
 
 if __package__:
     from .deployment import python_identity
-    from .reporting import PLATFORM_VERSION, summarize, trial_counts
+    from .reporting import PLATFORM_VERSION, concise, summarize, trial_counts
     from .run import MAX_PASSES, MAX_SIZE, SCAN_TARGETS, SCANNING, WORKLOADS, build_evidence, scan_request
     from .worker_client import RequestError, Worker, WorkerError
 else:
     from deployment import python_identity
-    from reporting import PLATFORM_VERSION, summarize, trial_counts
+    from reporting import PLATFORM_VERSION, concise, summarize, trial_counts
     from run import MAX_PASSES, MAX_SIZE, SCAN_TARGETS, SCANNING, WORKLOADS, build_evidence, scan_request
     from worker_client import RequestError, Worker, WorkerError
 
@@ -219,8 +219,25 @@ def main():
     parser.add_argument("--cooldown-seconds", type=float, default=30)
     parser.add_argument("--max-retries", type=int, default=0)
     parser.add_argument("--timeout", type=float, default=30)
-    evidence = compare(**vars(parser.parse_args()))
-    print(json.dumps(evidence, allow_nan=False))
+    parser.add_argument("--summary-only", action="store_true", help="print concise comparison JSON")
+    parser.add_argument("--output", type=Path, help="save complete evidence to a new file")
+    options = vars(parser.parse_args())
+    output = options.pop("output")
+    brief = options.pop("summary_only")
+    if output and output.exists():
+        parser.error(f"Evidence file already exists: {output}")
+    try:
+        evidence = compare(**options)
+    except (ValueError, RequestError) as error:
+        parser.error(str(error))
+    if output:
+        with output.open("x") as stream:
+            json.dump(evidence, stream, allow_nan=False)
+            stream.write("\n")
+    if brief:
+        print(json.dumps(concise(evidence, evidence["summary"]), allow_nan=False, indent=2))
+    elif not output:
+        print(json.dumps(evidence, allow_nan=False))
     if "qualification_error" in evidence:
         return 2
     return 0 if evidence["complete"] else 1

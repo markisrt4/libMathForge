@@ -4,7 +4,7 @@ import copy
 import unittest
 
 from compare import compare, summarize
-from reporting import PLATFORM_VERSION
+from reporting import PLATFORM_VERSION, concise
 
 
 class ComparisonTest(unittest.TestCase):
@@ -154,6 +154,20 @@ class SchemaTwoTest(unittest.TestCase):
         self.assertTrue(row["identity_eligible"])
         self.assertEqual(row["native_speedup"], 2)
         self.assertEqual(row["policy_identity"]["profile"], "runtime-dispatch")
+
+    def test_concise_summary(self):
+        self.explicit_report()
+        output = concise(self.report, summarize(self.report))
+        self.assertNotIn("attempts", output)
+        row = output["variants"]["NEON_WITHOUT_AES"]
+        self.assertEqual(row["native_speedup"], 2)
+        self.assertEqual(row["requested"]["isa"], row["isa"])
+        self.assertEqual(row["rejected"], 1)
+        self.assertNotIn("policy_identity", row)
+        self.report.update(complete=False, trial_counts={"scalar": {"accepted": 1}})
+        incomplete = concise(self.report, None)
+        self.assertNotIn("variants", incomplete)
+        self.assertEqual(incomplete["trial_counts"], self.report["trial_counts"])
 
     def test_explicit_provenance_required(self):
         self.explicit_report()

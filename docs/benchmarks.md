@@ -71,15 +71,14 @@ Neither asserts hardware speed. The checks need no Forge Python package.
 
 ## Read the evidence
 
-Default selection measures all five jobs. Only scan and the validation
-stage of summary use Highway. With --all-targets the isolated driver also
-restricts Highway to each supported and generated target, rechecking the
-unmasked list before selection. It records the actual scan ISA and skips
-mismatches. Never load this private module in an application sharing Highway
-state. On Pi 4/5 ARM64 look for NEON. Compare SVE2 only where generated
-and supported. On x86-64 use the reported targets. Compiler-baseline means
-ordinary compiled code with no explicit ISA selection. Inspect compiler
-remarks or disassembly for instruction evidence. SLEEF stays external.
+Default selection measures all five jobs. The standalone `--all-targets`
+option also probes the native module's guarded candidates. Only the scan
+batch executes an explicit scan request. Summary calls the production
+algorithm, whose validation uses automatic selection. A standalone
+summary row's selection label describes the scan probe and cannot qualify
+an explicit SIMD summary implementation. Compiler-baseline means ordinary
+compiled code with no explicit ISA selection. Inspect compiler remarks
+or disassembly for instruction evidence. SLEEF stays external.
 
 Each measurement includes individual trials and aggregate resource data.
 Comparison ratios divide candidate median throughput by portable median
@@ -111,10 +110,10 @@ kernel optimization are deferred.
 ## Private persistent workers (MF-A11h.2a–2b)
 
 The standalone run.py CLI retains schema 1. For repeated
-requests against trusted local builds, use one Worker context per module.
+requests against trusted local builds, use one Worker context per variant.
 Each context starts a new Python interpreter on Linux or Termux and loads
 one library with run.load_module. Only the child touches its native buffers
-and Highway selection mask. Process separation does not sandbox native code.
+and private scan selection. Process separation does not sandbox native code.
 The owner issues one synchronous request at a time.
 
 From the repository root with a built module, a single batch can be measured as follows
@@ -147,13 +146,13 @@ receives a null ID. Native stdout is discarded and stderr is inherited.
 
 | Operation | Arguments | State and result |
 | --- | --- | --- |
-| initialize | module path | Once per process. Returns pid, targets, workloads and native_identity. |
+| initialize | module path | Once per process. Returns pid, targets, workloads, scan_provenance and native_identity. |
 | prepare | size, integer 1–1048576 | Allocates inputs. Every attempt clears parity. |
 | select | target string | Requires preparation. Empty selects the default. Clears parity and returns backend and actual ISA. Unsupported native selection or ISA mismatch resets preparation. |
 | parity | none | Requires preparation. Checks the complete native fixture. Only success enables batches. |
-| batch | workload name and integer passes 1–65536 | Requires parity. Uses the shared workload index. Native failure clears parity. |
+| batch | workload name, integer passes 1–65536, optional scan_target | Requires parity. Uses the shared workload index. Native failure clears parity. |
 | reset | none | Restores the default target and clears preparation and parity. The library stays loaded. |
-| shutdown | none | Acknowledges, restores the default mask and exits. |
+| shutdown | none | Acknowledges, restores automatic selection and exits. |
 
 The owner raises RequestError for rejected commands. Correct the request or
 prepare and verify again. A deadline expiry raises TimeoutError. EOF, broken
@@ -254,11 +253,59 @@ python3 benchmarks/comparative.py \
 Omit the temperature threshold when no thermal gate is intended. Scheduling
 is interleaved by default. Use --no-interleaved for grouped trials.
 --timeout bounds each worker request. The controller owns one persistent
-process per distinct resolved module path and closes all processes on exit,
+process per variant and closes all processes on exit,
 including partial startup failures. A qualified report exits zero.
 Incomplete comparisons emit the attempts and exit one. A complete comparison
 that fails qualification emits qualification_error and exits two. Setup failures
 or ambiguous callback evidence abort collection without a report.
+
+### Explicit SIMD scan comparison (MF-A12g.3)
+
+Use one freshly built `runtime-dispatch` module with Highway enabled.
+Choose an allowed CPU for the run. Forge Platform requires singleton
+affinity for x86 AVX2. For example, set `CPU` to an allowed logical CPU
+number and run the following on a compatible x86 host.
+
+```bash
+module="$work/runtime-dispatch/mathforge_bench.so"
+taskset -c "$CPU" python3 benchmarks/comparative.py "$module" \
+    --workload scan --targets scalar AVX2 --size 65536 --passes 8 \
+    --warmups 2 --repetitions 5 --max-retries 2 \
+    --output "$work/explicit-scan.json" --summary-only
+python3 benchmarks/compare.py "$work/explicit-scan.json" --summary-only
+```
+
+On eligible ARM systems replace `AVX2` with `NEON_WITHOUT_AES`.
+Use the same cooldown options as for comparisons across builds.
+`--targets` requires one `scalar` and at least one distinct guarded SIMD
+candidate. The Python equivalent is `targets=["scalar", "AVX2"]` with a
+one-element module list. The scalar baseline exercises the portable scan
+in that same dispatch build. Both workers retain its production build
+identity. Without `--targets` the original distinct-module mode applies.
+
+Each requested ISA names one variant with a separate persistent worker.
+The worker must advertise the candidate and select the requested backend
+and ISA. The module checks actual execution on every pass using the
+existing selector and runtime guards. No process-wide Highway override
+is used. The worker reads the last pass after the native timer stops.
+A failed pass invalidates the batch. Unavailable candidates abort setup.
+A fallback cannot qualify as a successful SIMD trial.
+
+Schema 2 keeps the resolved `module`, `available_targets` and `requested`
+backend and ISA per explicit variant. `scan_selection` records the observed
+selection. Every warmup and measured batch carries its own `actual` pair.
+Offline validation requires the same module, profile and compile commands,
+distinct worker PIDs, and agreement among all requests and observations.
+The regular parity, thermal, affinity, retry and deployment identity
+checks still apply. A diagnostic speedup with `identity_eligible=false`
+cannot support policy generation. No result activates dispatch preferences.
+
+By default the controller prints full JSON. `--output` writes that evidence
+to a new file instead. `--summary-only` prints compact JSON with trial
+counts, actual execution, native rates, speedups and identity status.
+For incomplete or invalid comparisons it prints counts and an error.
+Use both options to retain raw evidence without printing it. The offline
+command above recalculates the compact results from the saved attempts.
 
 ### Reading attempts
 
@@ -268,14 +315,14 @@ Forge Platform's ComparativeReport version. Its ordered results are retained
 as attempts[].controller alongside their matching worker evidence.
 
 - The variants map retains the build profile, compiler commands, worker PID
-  and actual default scan selection. Only scan and summary use that selection.
+  and observed scan selection. Only scan and summary use that selection.
   Other workload rows describe compiler baseline code. Every adapter shares
   the workload, prepared sample count, passes, warmups and item unit.
   One invocation accounts for size times passes input items.
 - Forge Platform owns trial ordering, cooldown, condition snapshots,
   observer affinity validation, bounded retries and completeness. Each
   numbered attempt retains the entire controller AdapterResult, including
-  rejected measurements. The variant key resolves to the module path.
+  rejected measurements. Default variant keys are resolved module paths.
   Use complete and retries_used directly. A retry does not erase a rejection.
 - In 0.4.2 each adapter check opens a callback group. The engine invokes
   the action once per configured warmup followed by one measured invocation.
@@ -337,8 +384,9 @@ required by the [dispatch policy](dispatch-policy.md).
 
 ## Qualifying schema 2 results
 
-Include exactly one effective portable build with the portable backend
-and scalar scan selection. Keep the original JSON, including rejected
+For comparisons across builds include exactly one effective portable
+build with the portable backend and scalar scan selection. Explicit scans
+use the same-module scalar baseline described above. Keep the original JSON, including rejected
 attempts. Recompute the summary offline from the saved measurements with
 the standard library alone.
 

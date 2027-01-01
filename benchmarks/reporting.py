@@ -41,7 +41,9 @@ def positive(value):
     return value
 
 
-def batch(timing, items):
+def batch(timing, items, request=None):
+    if request is not None:
+        require(timing["actual"] == request, "Unexpected scan execution")
     native = timing["native_elapsed_ns"]
     trip = timing["round_trip_elapsed_ns"]
     overhead = timing["overhead_ns"]
@@ -131,13 +133,10 @@ def trial(row, report):
             and count(worker["size"], 1) == report["size"] and count(worker["passes"], 1) == report["passes"],
             "Mismatched worker attempt")
     request = report["variants"][controller["variant"]].get("requested")
-    if request is not None:
-        for timing in (*worker["warmups"], worker["measured"]):
-            require(timing is not None and timing["actual"] == request, "Unexpected scan execution")
     for warmup in worker["warmups"]:
-        batch(warmup, config["units_per_run"])
+        batch(warmup, config["units_per_run"], request)
     timing = worker["measured"]
-    sample = batch(timing, config["units_per_run"]) if timing is not None else None
+    sample = batch(timing, config["units_per_run"], request) if timing is not None else None
     if measurement is not None:
         require(sample is not None and len(worker["warmups"]) == config["warmups"]
                 and worker["parity"] is True and worker["failure"] is None, "Invalid measured attempt")
@@ -226,3 +225,18 @@ def summarize(report):
         return _summarize(report)
     except (KeyError, TypeError, IndexError, OverflowError) as error:
         raise ValueError(f"Malformed comparative evidence: {error}") from error
+
+
+def concise(report, summary):
+    """Keep measurements and eligibility visible without raw trials or deployment keys."""
+    result = {key: report[key] for key in ("workload", "size", "passes", "complete", "retries_used")}
+    if summary is None:
+        result["trial_counts"] = report["trial_counts"]
+        result["error"] = report.get("qualification_error", "Incomplete comparison")
+        return result
+    fields = ("requested", "backend", "isa", "accepted", "rejected", "median_native_items_per_second",
+              "native_speedup", "identity_status", "identity_eligible")
+    result["portable_baseline"] = summary["portable_baseline"]
+    result["variants"] = {name: {key: row[key] for key in fields if key in row}
+                          for name, row in summary["variants"].items()}
+    return result
