@@ -337,7 +337,17 @@ def _summarize(report):
                     summary[name]["speedup_vs_robust"] = positive(center / robust)
             summary[name]["relative_mad"] = summary[name]["native_mad_items_per_second"] / center
     if study:
-        return {"compiler_baseline": baseline, "variants": summary}
+        result = {"compiler_baseline": baseline, "variants": summary}
+        if "algorithm_controls" in variants[baseline]["study"]:
+            # The same module evidence accompanies every workload. Parity and
+            # timing identify the executed workload, never individual edges.
+            result["inlining_evidence"] = {
+                "scope": "static_forward_ecef_chain",
+                "measured_workload": workload,
+                "comparison": "primary" if workload == "geodetic_to_ecef" else "collateral",
+                "edge_execution": "unmeasured",
+            }
+        return result
     return {("precision_baseline" if research else "portable_baseline"): baseline, "variants": summary}
 
 

@@ -9,11 +9,11 @@ import shlex
 if __package__:
     from . import algorithm_evidence
     from .linker_banner import linker_banner, selected_linker
-    from .run import STUDY_UNITS, build_evidence
+    from .run import GEOMETRIC, STUDY_UNITS, build_evidence
 else:
     import algorithm_evidence
     from linker_banner import linker_banner, selected_linker
-    from run import STUDY_UNITS, build_evidence
+    from run import GEOMETRIC, STUDY_UNITS, build_evidence
 
 LEVELS = {"portable": "O2", "auto-vectorized": "O3"}
 MODES = ("default", "noinline", "forced")
@@ -224,8 +224,12 @@ def validate(variants, workload=None):
         meta, profile = row["study"], row["profile"]
         level, mode = meta["level"], meta["inline"]
         if "algorithm_controls" in meta:
-            if workload != "geodetic_to_ecef" or "lto" not in meta or "algorithm" in meta or "algorithm_inline" in meta:
-                raise ValueError("Combined controls require forward ECEF and an explicit LTO mode")
+            if workload not in GEOMETRIC:
+                raise ValueError("Combined controls require a geometric workload")
+            if "lto" not in meta:
+                raise ValueError("Combined controls require an explicit LTO mode")
+            if "algorithm" in meta or "algorithm_inline" in meta:
+                raise ValueError("Cannot mix combined and single-function controls")
             algorithm_evidence.combined(meta)
             current = (level, mode, meta["lto"], "combined")
             if axis is not None and axis != current:
