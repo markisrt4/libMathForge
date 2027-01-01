@@ -22,7 +22,9 @@ def scan_request(target):
 
 
 SCANNING = ("scan", "summary")
-WORKLOADS = (*SCANNING, "rotation", "covariance", "mercator")
+GEOMETRIC = ("quaternion_compose", "slerp_general", "slerp_near_parallel",
+             "covariance_rotation", "frame_transform", "segment_distance")
+WORKLOADS = (*SCANNING, "rotation", "covariance", "mercator", *GEOMETRIC)
 MAX_SIZE = 1048576
 MAX_PASSES = 65536
 
@@ -51,7 +53,7 @@ def build_evidence(directory):
     metadata = dict(line.split("=", 1) for line in profile.read_text().splitlines())
     commands = json.loads((directory / "compile_commands.json").read_text())
     files = {"native.cpp", "finite_scan.cpp", "descriptive.cpp", "quaternion.cpp",
-             "covariance3.cpp", "mercator.cpp"}
+             "covariance3.cpp", "mercator.cpp", "reference_frames.cpp", "segment.cpp", "spherical.cpp"}
     flags = {Path(row["file"]).name: row["command"] for row in commands
              if Path(row["file"]).name in files}
     if flags.keys() != files:

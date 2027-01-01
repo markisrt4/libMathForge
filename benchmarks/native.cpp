@@ -1,4 +1,5 @@
 // Single-threaded, build-only ABI for the Forge Platform measurement driver.
+#include "geometry_workloads.hpp"
 #include "scan_selector.hpp"
 #ifdef MATHFORGE_SCAN_COMPILER
 #include "scan_identity.hpp"
@@ -25,6 +26,20 @@ std::vector<GeodeticPoint> points;
 const Quaternion rotation{1, 0, 0, 1};
 const Covariance3 covariance{2, 3, 4, 1, 0, 0};
 volatile double sink;
+
+template <auto operation> bool geometric_pass() noexcept {
+    try {
+        double total = 0;
+        for (std::size_t i = 0; i < samples.size(); ++i) {
+            total += bench::checksum(operation(bench::fixtures[i % bench::capacity]));
+        }
+        sink = total;
+        return std::isfinite(total);
+    } catch (...) {
+        return false;
+    }
+}
+
 using detail::ScanImplementation;
 struct Candidate {
     const char* name;
@@ -105,6 +120,7 @@ extern "C" bool mf_prepare(std::size_t size) noexcept {
         std::iota(samples.begin(), samples.end(), 1.0);
         std::mt19937 random(150);
         std::shuffle(samples.begin(), samples.end(), random);
+        bench::prepare(samples);
         return true;
     } catch (...) {
         return false;
@@ -240,7 +256,7 @@ extern "C" bool mf_parity() noexcept {
                 return false;
             }
         }
-        return true;
+        return bench::parity(near);
     } catch (...) {
         return false;
     }
@@ -248,8 +264,12 @@ extern "C" bool mf_parity() noexcept {
 
 // Keep the language boundary outside the repetition loop, even for short scans.
 extern "C" bool mf_batch(std::size_t index, std::size_t passes) {
-    static constexpr bool (*actions[])() = {mf_scan, mf_summary, mf_rotation, mf_covariance,
-                                            mf_mercator};
+    // Append only. The first five indices are the original worker ABI.
+    static constexpr bool (*actions[])() = {
+        mf_scan, mf_summary, mf_rotation, mf_covariance, mf_mercator,
+        geometric_pass<bench::compose>, geometric_pass<bench::slerp>,
+        geometric_pass<bench::slerp_near>, geometric_pass<bench::rotate_covariance>,
+        geometric_pass<bench::transform>, geometric_pass<bench::segment>};
     if (index >= std::size(actions) || passes == 0) {
         return false;
     }
