@@ -84,6 +84,17 @@ class Session:
             size = args.get("size")
             self.experiment = None
             require(positive(size, MAX_SIZE), "invalid size")
+            if "adapter" in args:
+                from batch_normalization import Batch
+                require(args.keys() == {"size", "workload", "domain", "adapter", "config"}
+                        and isinstance(args["config"], dict)
+                        and args["config"].keys() == {"format", "allocation", "seed"},
+                        "invalid batch preparation")
+                self.experiment = Batch(self.module, args["workload"], args["domain"], size,
+                                        args["config"], args["adapter"])
+                self.size = size
+                self.payload = json.dumps(self.experiment.evidence, allow_nan=False)
+                return {"size": size, "length": len(self.payload)}
             if "precision" in args:
                 require(args.keys() == {"size", "precision", "workload", "domain"}
                         and all(isinstance(args[k], str) for k in ("precision", "workload", "domain"))
@@ -100,6 +111,11 @@ class Session:
             self.size = size
             return {"size": size}
         require(self.size is not None, "prepare first")
+        if op == "evidence":
+            offset = args.get("offset")
+            require(hasattr(self.experiment, "api") and type(offset) is int
+                    and 0 <= offset < len(self.payload), "invalid evidence offset")
+            return {"chunk": self.payload[offset:offset+LIMIT//3]}
         if op == "select":
             self.verified = False
             require(self.experiment is None, "precision workers have no scan target")
@@ -145,7 +161,8 @@ class Session:
             elapsed = monotonic_ns() - start
             require(success, "native batch failed")
             require(type(elapsed) is int and elapsed > 0, "invalid native duration")
-            result = {"native_elapsed_ns": elapsed, "processed_items": self.size * passes}
+            clock = "api_elapsed_ns" if getattr(self.experiment, "api", False) else "native_elapsed_ns"
+            result = {clock: elapsed, "processed_items": self.size * passes}
             if requested:
                 actual = {"backend": self.module.mf_last_backend().decode(),
                           "isa": self.module.mf_last_isa().decode()}
@@ -169,7 +186,7 @@ def reply(session, line):
         require(isinstance(request["op"], str) and isinstance(request["args"], dict), "invalid command")
         result = session.execute(request["op"], request["args"])
         return {"version": VERSION, "id": sequence, "result": result}
-    except (RequestError, ValueError, OSError, AttributeError, RecursionError) as error:
+    except (ImportError, RequestError, ValueError, OSError, AttributeError, RecursionError) as error:
         return {"version": VERSION, "id": sequence, "error": str(error)[:512]}
 
 

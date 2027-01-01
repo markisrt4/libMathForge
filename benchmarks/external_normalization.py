@@ -87,12 +87,17 @@ def rotation_rows(x, info):
     return np.stack(accepted) if accepted else None
 
 
-def evaluate(method, x, info):
+def evaluate(method, x, info, *, out=None, stacked=False):
     if method == "scipy_rotation":
         if x.shape[1] != 4:
             raise NotImplementedError("Rotation requires four components")
         if Rotation is None:
             raise NotImplementedError(ROTATION_ERROR)
+        if stacked:
+            try:
+                return Rotation.from_quat(x, scalar_first=True).as_quat(canonical=False, scalar_first=True)
+            except TypeError as exc:
+                raise NotImplementedError(str(exc)) from exc
         return rotation_rows(x, info)
     if method == "scipy_blas":
         routine = "snrm2" if x.dtype == np.float32 else "dnrm2"
@@ -111,7 +116,7 @@ def evaluate(method, x, info):
             info.update(scale_dtype=str(scale.dtype), coordinates_dtype=str(x.dtype))
         lengths = np.linalg.norm(x, axis=1, keepdims=True)
     info["norm_dtype"] = str(lengths.dtype)
-    return x / lengths
+    return np.divide(x, lengths, out=out)
 
 
 def compare(inputs, expected, width, distribution, row_bits):

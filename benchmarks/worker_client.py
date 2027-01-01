@@ -103,6 +103,7 @@ class Worker:
                 if type(size) is not int or size != args["size"] or size <= 0:
                     raise WorkerError("invalid prepared size")
                 self.size = size
+                self.api = False
             elif op == "reset":
                 self.size = None
             elif op == "batch":
@@ -121,9 +122,10 @@ class Worker:
             raise
 
     def _batch_result(self, result, round_trip, passes, target):
-        native = result.get("native_elapsed_ns")
+        clock = "api_elapsed_ns" if getattr(self, "api", False) else "native_elapsed_ns"
+        native = result.get(clock)
         items = result.get("processed_items")
-        fields = {"native_elapsed_ns", "processed_items"}
+        fields = {clock, "processed_items"}
         if target is not None:
             fields.add("actual")
             if result.get("actual") != scan_request(target):
@@ -136,6 +138,16 @@ class Worker:
 
     def prepare(self, size):
         return self._request("prepare", size=size)
+
+    def prepare_adapter(self, size, workload, domain, adapter, config):
+        length = self._request("prepare", size=size, workload=workload, domain=domain,
+                               adapter=adapter, config=config)["length"]
+        chunks = []
+        for offset in range(0, length, LIMIT//3):
+            chunks.append(self._request("evidence", offset=offset)["chunk"])
+        data = json.loads("".join(chunks))
+        self.api = data["timer"] == "api"
+        return data
 
     def prepare_precision(self, size, workload, domain, precision):
         return self._request("prepare", size=size, workload=workload, domain=domain,

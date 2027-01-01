@@ -9,9 +9,14 @@ from array import array
 from decimal import Decimal
 from pathlib import Path
 
-from precision import (FORMATS, NORMALIZATIONS, PERIOD, SHAPES, bounds, errors, operation,
-                       oracle, precision_kernel, rank, reference_rank, variants)
-from run import load_module
+if __package__:
+    from .precision import (FORMATS, NORMALIZATIONS, PERIOD, SHAPES, bounds, errors, operation,
+                           oracle, precision_kernel, rank, reference_rank, variants)
+    from .run import load_module
+else:
+    from precision import (FORMATS, NORMALIZATIONS, PERIOD, SHAPES, bounds, errors, operation,
+                           oracle, precision_kernel, rank, reference_rank, variants)
+    from run import load_module
 
 DOMAINS = ("ordinary", "broad", "subnormal", "near_overflow", "mixed", "boundary")
 
