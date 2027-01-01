@@ -135,3 +135,13 @@ its package breaks consumer configuration. Omitting it forces Highway off.
 Compare whole-operation timings across short and long samples on each
 device. Sorting can dominate these calls. No speedup is assumed from
 target selection or compiler remarks.
+
+## Quaternion arithmetic review (MF-O04c)
+
+At `8b8e98f`, composition uses distinct Hamilton product terms. Rotation
+already reuses the doubled first cross product. Keep the nested `hypot`
+normalization and component divisions. Squaring components directly can
+overflow or underflow, and forming a reciprocal can overflow for a tiny
+nonzero norm. Reassessing these paths requires target compiler output and
+matched `quaternion_compose` and `rotation` measurements. Composition
+includes normalization, so its timing cannot isolate normalization cost.
