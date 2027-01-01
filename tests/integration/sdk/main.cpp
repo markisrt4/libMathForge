@@ -19,7 +19,7 @@ int main() {
         summarize(samples).mean != 1.5) {
         return 1;
     }
-    return version() == "0.3.0" && q.w() == 1.0 && c.xx() == 1.0 &&
+    return version() == MATHFORGE_EXPECTED_VERSION && q.w() == 1.0 && c.xx() == 1.0 &&
                    distance_m({}, {}, mean_earth) == 0.0
                ? 0
                : 1;

@@ -47,12 +47,14 @@ if grep -rF -e "$work/build" -e "$work/sdk" -e "$root/src" -e "$root/include" \
     exit 1
 fi
 report="$work/build/mathforge-profile-Release.txt"
+version=$(sed -n 's/^mathforge=//p' "$report")
+[[ -n "$version" ]] || { echo "Missing producer version" >&2; exit 1; }
 cross=$(sed -n 's/^cross=//p' "$report")
 case "$cross" in
     TRUE|FALSE) ;;
     *) echo "Missing cross-compilation evidence" >&2; exit 1 ;;
 esac
-consumer=(-S "$root/tests/integration/sdk" "${common[@]}" "-DEXPECT_CROSS=$cross"
+consumer=(-S "$root/tests/integration/sdk" "${common[@]}" "-DEXPECT_CROSS=$cross" "-DEXPECT_VERSION=$version"
     "-DEXPECT_CPU=$needs_cpu" "-DEXPECT_HWY=$needs_hwy")
 if [[ -n ${MATHFORGE_EXPECT_PROCESSOR:-} ]]; then
     consumer+=("-DEXPECT_PROCESSOR=$MATHFORGE_EXPECT_PROCESSOR")
@@ -105,12 +107,12 @@ cat > "$work/missing/CMakeLists.txt" <<'CMAKE'
 cmake_minimum_required(VERSION 3.22)
 project(MissingComponent LANGUAGES CXX)
 set(installed_dir "${MathForge_DIR}")
-find_package(MathForge 0.2 CONFIG QUIET PATHS "${installed_dir}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+find_package(MathForge 0.3 CONFIG QUIET PATHS "${installed_dir}" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
 if(MathForge_FOUND)
     message(FATAL_ERROR "Incompatible minor version accepted")
 endif()
 set(MathForge_DIR "${installed_dir}")
-find_package(MathForge 0.3 CONFIG REQUIRED COMPONENTS Nonexistent)
+find_package(MathForge 0.4 CONFIG REQUIRED COMPONENTS Nonexistent)
 CMAKE
 if cmake -S "$work/missing" -B "$work/missing-build" "${common[@]}" "$package" > "$work/missing.log" 2>&1; then
     echo "ERROR: Missing required component was accepted"

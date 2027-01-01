@@ -1,5 +1,8 @@
 """Regression checks for the installed native Python interface."""
 import math
+import tomllib
+from importlib.metadata import version
+from pathlib import Path
 
 import pytest
 
@@ -7,7 +10,9 @@ import mathforge as mf
 
 
 def test_core() -> None:
-    assert mf.__version__ == "0.3.0"
+    project = Path(__file__).resolve().parents[2] / "pyproject.toml"
+    expected = tomllib.loads(project.read_text())["project"]["version"]
+    assert mf.__version__ == version("mathforge") == expected
     assert mf.wrap_signed(math.pi) == -math.pi
     assert mf.interpolate_linear(2, 4, 0.5) == 3
     with pytest.raises(ValueError):
