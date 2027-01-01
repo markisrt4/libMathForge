@@ -1,6 +1,7 @@
 """Protocol tests with a stand-in ABI and lifecycle tests with the built module."""
 
 import json
+import math
 import os
 import signal
 import sys
@@ -10,8 +11,8 @@ from unittest.mock import Mock, patch
 
 import worker
 import worker_client
-from precision import EXPONENTS, FORMATS, SHAPES
-from run import GEOMETRIC, MAX_PASSES, MAX_SIZE, WORKLOADS
+from precision import EXPONENTS, FORMATS, NORMS, RANGES, SHAPES, Experiment, variants
+from run import GEOMETRIC, MAX_PASSES, MAX_SIZE, WORKLOADS, load_module
 from worker_client import Worker, WorkerError
 
 MODULE = None
@@ -230,6 +231,45 @@ class LifecycleTest(unittest.TestCase):
             self.assertEqual(client.select("scalar"), expected)
             self.assertTrue(client.parity())
             self.assertEqual(client.batch("scan", 2, scan_target="scalar")["actual"], expected)
+
+    def test_norm_edge_cases(self):
+        module = load_module(MODULE)
+        for name in NORMS:
+            width = SHAPES[name][0]
+            for label, (fmt, method) in variants(name).items():
+                with self.subTest(workload=name, variant=label):
+                    experiment = Experiment(module, name, "ordinary", label, 1)
+                    large, small = (80, -90) if fmt == "fp32" else (600, -600)
+                    for value in (0.0, math.inf, -math.inf, math.nan, 2.0**large, 2.0**small):
+                        for k in range(width):
+                            experiment.inputs[k] = value if k == 0 else 0
+                        self.assertTrue(experiment.batch(experiment.op, 1))
+                        if method == "guarded":
+                            self.assertEqual(module.mf_direct_count(
+                                experiment.inputs.itemsize, width, experiment.inputs.buffer_info()[0], 1), 0)
+                        result = list(experiment.outputs)
+                        if name == "range_magnitude":
+                            if math.isfinite(value):
+                                self.assertEqual(result, [value])
+                            else:
+                                self.assertFalse(math.isfinite(result[0]))
+                        elif value == 0 or not math.isfinite(value):
+                            self.assertTrue(all(math.isnan(x) for x in result))
+                        else:
+                            self.assertEqual(result, [1.0] + [0.0]*(width-1))
+
+    def test_norm_worker_ranges(self):
+        with Worker(MODULE) as client:
+            for name in NORMS:
+                for domain in RANGES:
+                    for label in variants(name):
+                        with self.subTest(workload=name, domain=domain, variant=label):
+                            probe = client.prepare_precision(33, name, domain, label)
+                            if probe["method"] == "guarded":
+                                expected = {"mixed": 0, "boundary": 21, "heterogeneous": 17}
+                                self.assertEqual(probe["routing"]["direct"], expected[domain])
+                            self.assertTrue(client.parity())
+                            self.assertEqual(client.batch(name, 2)["processed_items"], 66)
 
     def test_precision_worker(self):
         with Worker(MODULE) as client:

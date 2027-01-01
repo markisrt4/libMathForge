@@ -5,7 +5,8 @@ from itertools import product
 import unittest
 from decimal import Decimal as D
 
-from precision import EXPONENTS, FORMATS, PERIOD, SHAPES, errors, fixture, oracle, reference, reference_rank
+from precision import (EXPONENTS, FORMATS, NORMS, PERIOD, RANGES, SHAPES, errors, fixture,
+                       oracle, reference, reference_rank, routing)
 
 
 class PrecisionTest(unittest.TestCase):
@@ -22,9 +23,20 @@ class PrecisionTest(unittest.TestCase):
         self.assertEqual(reference("fp_array", [D(2)]), [D("1.625")])
         self.assertEqual(oracle("fp_statistics", [1., -1.] * 16, 64, 100), [0, 1])
 
+    def test_norm_references_and_guard_boundaries(self):
+        v = list(map(D, (3, 4, 0)))
+        self.assertEqual(reference("range_magnitude", v), [5])
+        self.assertEqual(reference("range_normalize", v), [D("0.6"), D("0.8"), 0])
+        self.assertEqual(reference("range_quaternion", [D(1)]*4), [D("0.5")]*4)
+        for width, fmt in product((3, 4), FORMATS.values()):
+            seed = fixture(width, "boundary", fmt)
+            counts = [routing(seed, width, fmt, n)["direct"] for n in range(1, 7)]
+            self.assertEqual(counts, [0, 1, 2, 3, 4, 4])
+
     def test_range_and_oracle_stability(self):
         for name, (width, _) in SHAPES.items():
-            for domain, fmt in product(EXPONENTS, FORMATS.values()):
+            domains = (*EXPONENTS, *RANGES) if name in NORMS else EXPONENTS
+            for domain, fmt in product(domains, FORMATS.values()):
                 with self.subTest(name=name, domain=domain):
                     seed = fixture(width, domain, fmt)
                     self.assertEqual(len(seed), width * PERIOD)

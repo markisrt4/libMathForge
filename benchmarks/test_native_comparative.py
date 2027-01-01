@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from comparative import compare
-from precision import SHAPES
+from precision import NORMS, SHAPES, variants as precision_variants
 from reporting import summarize
 from run import GEOMETRIC, WORKLOADS, build_evidence
 
@@ -43,7 +43,9 @@ def qualify(source, cmake, compiler, sdk):
                 raise RuntimeError(f"Expected one benchmark module: {candidates}")
             modules.append(candidates[0])
         for workload in SHAPES:
-            report = compare([modules[1]], workload, size=257, passes=8, warmups=1, repetitions=2)
+            domain = "heterogeneous" if workload in NORMS else "ordinary"
+            report = compare([modules[1]], workload, domain=domain, size=257, passes=8,
+                             warmups=1, repetitions=2)
             restored = json.loads(json.dumps(report, allow_nan=False))
             summary = summarize(restored)
             if summary != restored["summary"] or summary["precision_baseline"] != "fp64":
@@ -53,7 +55,12 @@ def qualify(source, cmake, compiler, sdk):
                 raise RuntimeError("Precision working sets differ in element count")
             if rows["fp64"]["native_speedup"] != 1 or rows["fp32"]["accepted"] != 2:
                 raise RuntimeError("Unexpected precision trial statistics")
-            restored["variants"]["fp32"]["precision"]["buffer_bytes"] += 1
+            if workload in NORMS:
+                if set(rows) != set(precision_variants(workload)) or rows["fp32"]["speedup_vs_robust"] != 1:
+                    raise RuntimeError("Missing algorithm comparison")
+                restored["variants"]["fp32_guarded"]["precision"]["routing"]["direct"] += 1
+            else:
+                restored["variants"]["fp32"]["precision"]["buffer_bytes"] += 1
             try:
                 summarize(restored)
             except ValueError:
