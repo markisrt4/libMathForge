@@ -12,8 +12,8 @@ Unknown profile names fail configuration.
 Forge Platform v0.4.2 exports a PIC static ForgePlatform::CPU,
 the C++ profile function forge_platform_cpu_profile_v1 and a separate
 variant helper. The Python compiler plan describes a C driver and host
-observations. MathForge consumes only the CMake C++ contract. It downloads
-nothing and performs no CPU probing. Compiler and target identity come
+observations. CMake consumes the C++ profile contract without downloads or configure-time
+CPU probing. Guarded dispatch uses native CPU evidence at runtime. Compiler and target identity come
 from the active CMake toolchain.
 
 MathForge builds five PIC static libraries, an interface aggregate and
@@ -37,8 +37,8 @@ The SDK sets strict FP options, disables contraction and LTO on supported
 GNU-style drivers. Other drivers may receive no optimization flags or reports.
 Standalone fallback retains the toolchain's normal configuration flags.
 Keep external compiler flags baseline-safe. Leave PGO and IPO experiments
-outside qualification. Highway owns target generation and dispatch for the
-finite scan. MathForge adds no Forge ISA objects or second dispatch table. Preserve finite-input validation, compensated
+outside qualification. Highway generates the finite scan targets. MathForge applies the
+[guarded selection policy](dispatch-policy.md) at runtime. Preserve finite-input validation, compensated
 summation and quantile ordering in statistics when reviewing transformations.
 
 For cross builds use a clean tree, a target toolchain file, a target-only
@@ -95,8 +95,8 @@ native-local builds search for an installed hwy CMake config. AUTO keeps
 the scalar scan if the SDK or hwy::hwy is absent. OFF forces that scan.
 ON requires both a dispatch profile backed by Forge Platform and Highway.
 No dependency is downloaded. Use matching target packages and a baseline
-toolchain for ARM64/NEON or x86-64. Highway selects among the targets it
-compiled for that deployment. SLEEF remains an external comparison only.
+toolchain for ARM64/NEON or x86-64. The selector checks compiled availability and
+current execution eligibility before using a preferred target. SLEEF remains an external comparison only.
 
 The shared sample check in nearest_rank and summarize uses unaligned
 double loads and tests absolute magnitudes against infinity. NaNs fail

@@ -1,12 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 - 2027-01-01
 
-- Prefer guarded Highway NEON_WITHOUT_AES for finite double scans of exactly
-  1,048,576 items on the qualified Android/aarch64 deployment and build.
+- Add guarded automatic finite double scan selection. Highway
+  NEON_WITHOUT_AES is preferred only for 1,048,576 elements on the
+  qualified Android/aarch64 Release build and deployment. Other sizes,
+  unknown identities and failed runtime guards retain portable execution.
+- Reconcile native and Python deployment evidence using Forge Platform
+  0.4.2. Comparative runs record the verified Python distribution version,
+  requested implementation and observed execution for explicit candidates.
+- Compare scalar and guarded SIMD scans in isolated workers using the same
+  dispatch module. Retain full reports and support concise offline summaries.
+  The explicit NEON scan measured 1.841542× median native speedup at the
+  qualified size. Automatic dispatch verification covered selection and parity.
+- Update CMake consumers to request MathForge 0.4. Preserve standalone
+  portable builds, public APIs and numerical contracts.
 
-- Require Forge Platform 0.4.2 for SDK-enabled builds and verify the exact
-  Python distribution version in comparative benchmark evidence.
+See [release qualification](docs/release-qualification-0.4.0.md) for the
+tested revisions, evidence and pending final checks.
 
 ## 0.3.1 - 2026-12-31
 

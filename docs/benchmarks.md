@@ -474,9 +474,9 @@ rates divided by their median. At 1,048,576 items the medians were 3.3913
 and 6.2453 billion items/s for scalar and NEON respectively. Each trial
 used three warmup batches and one measured batch of 32 passes. The run
 was interleaved with a 70 °C cooldown gate. Observer affinity covered CPUs
-0–7. Worker placement was unconfirmed. The measurements compare explicit
-guarded paths, so automatic dispatch on the updated build still needs
-maintainer hardware qualification. See the [production decision](dispatch-policy.md#production-decision-mf-a12g4b).
+0–7. Worker placement was unconfirmed. These timings compare explicit
+guarded paths. The [maintainer's automatic dispatch verification](release-qualification-0.4.0.md#automatic-dispatch-verification)
+records selection and parity on a later revision. See the [production decision](dispatch-policy.md#production-decision-mf-a12g4b).
 
 ## v0.3.1 comparative performance (MF-A11h.7)
 

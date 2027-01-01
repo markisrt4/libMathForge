@@ -2,8 +2,9 @@
 
 The default native build remains standalone. Forge Platform 0.4.2 CPU and
 Highway are optional, separately installed target packages. The public
-MathForge SDK uses SameMinorVersion. Request 0.3 for this candidate.
-The negative version check rejects a 0.2 request.
+MathForge SDK uses SameMinorVersion. Request 0.4 for this candidate.
+The negative version check rejects a 0.3 request. See the
+[0.4.0 qualification record](release-qualification-0.4.0.md) for current status.
 
 ## Native Linux and Termux
 
