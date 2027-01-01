@@ -1,6 +1,8 @@
 """Analytical reference checks independent of the native kernels and scheduler."""
 
+import json
 import math
+import batch_normalization as batches
 from array import array
 from unittest.mock import patch
 
@@ -14,6 +16,27 @@ from precision import (EXPONENTS, FORMATS, NORMS, PERIOD, RANGES, SHAPES, errors
 
 
 class PrecisionTest(unittest.TestCase):
+    def test_worker_pool_identity_after_json_replay(self):
+        numpy_pool = {"filepath": "/numpy/blas.so", "internal_api": "openblas",
+                      "version": "0.3.30", "num_threads": 2, "threading_layer": "pthreads"}
+        scipy_pool = {**numpy_pool, "filepath": "/scipy/blas.so"}
+        common = {"versions": {"numpy": "2.6.0"}, "module_sha256": {},
+                  "environment": {}, "native": {}, "threadpools": [numpy_pool, scipy_pool]}
+        peer = json.loads(json.dumps(common, sort_keys=True))
+        peer["threadpools"].reverse()
+        batches.check_runtime("hybrid_unit", peer, common)
+        self.assertEqual(peer["threadpools"], [scipy_pool, numpy_pool])
+
+        for field, value in (("num_threads", 4), ("version", "changed"),
+                             ("threading_layer", "openmp"), ("filepath", "/other/blas.so")):
+            with self.subTest(field=field):
+                changed = {**peer, "threadpools": [{**scipy_pool, field: value}, numpy_pool]}
+                with self.assertRaisesRegex(ValueError, rf"hybrid_unit\.batch\.runtime\.threadpools.*{field}"):
+                    batches.check_runtime("hybrid_unit", changed, common)
+        peer["threadpools"].append(numpy_pool)
+        with self.assertRaisesRegex(ValueError, r"threadpools\.length"):
+            batches.check_runtime("hybrid_unit", peer, common)
+
     def test_campaign_inputs(self):
         for domain, fmt, width in product(campaign.DOMAINS, FORMATS.values(), (3, 4)):
             data = campaign.generate(811, domain, fmt, width, 6)

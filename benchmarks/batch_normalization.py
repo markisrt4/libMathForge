@@ -130,38 +130,43 @@ class Qualification:
         self.expected = references(name, self.inputs, external=True)
 
     def score(self, method, info):
+        path = method + ".batch"
         prototype = semantics(method, self.allocation)
-        if (any(info[k] != v for k, v in prototype.items())
-                or info["input_dtype"] != DTYPES[self.inputs.typecode]
-                or info["input_bytes"] != len(self.inputs)*self.inputs.itemsize
-                or info["byteorder"] not in ("little", "big")):
-            raise ValueError("Mismatched batch semantics")
+        prototype.update(input_dtype=DTYPES[self.inputs.typecode],
+                         input_bytes=len(self.inputs)*self.inputs.itemsize,
+                         status="returned", rejected_rows=0)
+        for field, value in prototype.items():
+            check_field(f"{path}.{field}", info.get(field), value)
+        if info["byteorder"] not in ("little", "big"):
+            raise ValueError(f"{path}.byteorder invalid {info['byteorder']!r}")
         source = self.inputs
         if info["byteorder"] != sys.byteorder:
             source = source[:]
             source.byteswap()
-        if digest(source) != info["fixture_sha256"]:
-            raise ValueError("Different normalization inputs")
-        if info["status"] != "returned" or info["rejected_rows"] != 0:
-            raise ValueError("Missing batch results")
+        check_field(path+".fixture_sha256", info["fixture_sha256"], digest(source))
+        if method != "scipy_rotation":
+            check_field(path+".output_dtype", info["output_dtype"], prototype["input_dtype"])
+        if info["output_dtype"] not in DTYPES.values():
+            raise ValueError(f"{path}.output_dtype invalid {info['output_dtype']!r}")
         fmt = {"float32": "f", "float64": "d"}[info["output_dtype"]]
         details = info["details"]
-        if method == "scipy_blas" and details["routine"] != ("snrm2" if fmt == "f" else "dnrm2"):
-            raise ValueError("Unexpected BLAS routine")
-        if method in ("numpy_norm", "numpy_scaled", "scipy_blas") and details["norm_dtype"] != DTYPES[fmt]:
-            raise ValueError("Unexpected norm dtype")
-        if method == "numpy_scaled" and any(details[k] != DTYPES[fmt] for k in ("scale_dtype", "coordinates_dtype")):
-            raise ValueError("Unexpected scaling dtype")
-        if method != "scipy_rotation" and fmt != self.inputs.typecode:
-            raise ValueError("Unexpected output precision")
+        if method == "scipy_blas":
+            check_field(path+".details.routine", details["routine"], "snrm2" if fmt == "f" else "dnrm2")
+        if method in ("numpy_norm", "numpy_scaled", "scipy_blas"):
+            check_field(path+".details.norm_dtype", details["norm_dtype"], DTYPES[fmt])
+        if method == "numpy_scaled":
+            for field in ("scale_dtype", "coordinates_dtype"):
+                check_field(f"{path}.details.{field}", details[field], DTYPES[fmt])
         output = array(fmt)
-        output.frombytes(base64.b64decode(info["observed"], validate=True))
-        if digest(output) != info["output_sha256"]:
-            raise ValueError("Changed batch output")
+        try:
+            output.frombytes(base64.b64decode(info["observed"], validate=True))
+        except (ValueError, TypeError) as error:
+            raise ValueError(f"{path}.observed invalid buffer: {error}") from error
+        check_field(path+".observed.components", len(output), len(self.inputs))
+        check_field(path+".output_bytes", info["output_bytes"], len(output)*output.itemsize)
+        check_field(path+".output_sha256", info["output_sha256"], digest(output))
         if info["byteorder"] != sys.byteorder:
             output.byteswap()
-        if len(output) != len(self.inputs) or info["output_bytes"] != len(output)*output.itemsize:
-            raise ValueError("Invalid output buffer")
         metrics = distribution(self.inputs, output, self.expected, self.width)
         # Normalized components have unit scale. Also flag zeros lost below this screen.
         limit = 32 * (2.0**-23 if fmt == "f" else 2.0**-52)

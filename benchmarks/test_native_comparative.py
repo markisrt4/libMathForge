@@ -20,7 +20,12 @@ def qualify_batches(module):
             ("range_quaternion", "fp64", "ordinary", "inclusive")):
         report = compare([module], name, batch_format=fmt, domain=domain, allocation=allocation,
                          size=33, seed=123, passes=2, warmups=1, repetitions=2)
-        restored = json.loads(json.dumps(report, allow_nan=False))
+        if "qualification_error" in report:
+            raise RuntimeError(f"Live batch validation failed: {report['qualification_error']}")
+        restored = json.loads(json.dumps(report, allow_nan=False, sort_keys=True))
+        pools = restored["variants"]["hybrid_unit"]["batch"]["runtime"]["threadpools"]
+        if isinstance(pools, list):
+            pools.reverse()
         summary = summarize(restored)
         if summary != report["summary"]:
             raise RuntimeError("Batch replay changed results")
@@ -47,8 +52,9 @@ def qualify_batches(module):
             mapping[key] = bad
             try:
                 summarize(restored)
-            except ValueError:
-                pass
+            except ValueError as error:
+                if "numpy_scaled" not in str(error) or key not in str(error):
+                    raise RuntimeError(f"Missing diagnostic for numpy_scaled.{key}") from error
             else:
                 raise RuntimeError(f"Accepted invalid batch field {key}")
             mapping[key] = original
