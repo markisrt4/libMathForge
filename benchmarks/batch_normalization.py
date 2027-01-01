@@ -42,7 +42,10 @@ class Batch:
     def __init__(self, module, name, domain, size, config, method):
         if method not in METHODS:
             raise ValueError("Invalid batch adapter")
-        import external_normalization as adapters
+        if __package__:
+            from . import external_normalization as adapters
+        else:
+            import external_normalization as adapters
         np = adapters.np
         self.name = name
         self.op = method
@@ -59,11 +62,11 @@ class Batch:
             invoke = precision_kernel(module)
             opcode = operation(name, method.removesuffix("_kernel"))
             address = x.ctypes.data
-            self.inputs = inputs
+            destination = out.ctypes.data if out is not None else None
 
             def call(passes=1):
                 result = np.empty_like(x) if out is None else out
-                if not invoke(opcode, inputs.itemsize, address, result.ctypes.data, size, passes):
+                if not invoke(opcode, inputs.itemsize, address, destination or result.ctypes.data, size, passes):
                     raise ValueError("Normalization kernel failed")
                 return result
         else:
@@ -90,7 +93,15 @@ class Batch:
             self.raw = result.tobytes()
             info.update(status="returned", output_dtype=str(result.dtype), output_bytes=result.nbytes,
                         observed=base64.b64encode(self.raw).decode(), rejected_rows=0, details=details.copy())
+        details = None
         info["runtime"] = adapters.runtime(module)
+        binaries = {}
+        for key, loaded in tuple(sys.modules.items()):
+            if key.endswith(("._multiarray_umath", "._fblas", "._rotation")):
+                path = getattr(loaded, "__file__", None)
+                if path:
+                    binaries[key] = digest(Path(path).read_bytes())
+        info["runtime"]["module_sha256"] = binaries
         self.evidence = info
 
     def parity(self):
@@ -177,7 +188,10 @@ def validate(report):
     for key, variant in variants.items():
         info = variant["batch"]
         runtime = info["runtime"]
-        if (variant["pid"] in pids or info["module_sha256"] != fingerprint
+        if (runtime["versions"] != baseline["batch"]["runtime"]["versions"]
+                or runtime["module_sha256"] != baseline["batch"]["runtime"]["module_sha256"]
+                or runtime["environment"] != baseline["batch"]["runtime"]["environment"]
+                or variant["pid"] in pids or info["module_sha256"] != fingerprint
                 or any(variant[k] != baseline[k] for k in ("profile", "commands", "module"))
                 or not runtime["versions"]["numpy"] or "threadpools" not in runtime
                 or "environment" not in runtime or "native" not in runtime

@@ -8,7 +8,10 @@ from importlib import metadata
 
 import numpy as np
 
-from precision import environment
+if __package__:
+    from .precision import environment
+else:
+    from precision import environment
 
 try:
     from scipy.linalg import blas
@@ -101,21 +104,25 @@ def evaluate(method, x, info, *, out=None, stacked=False):
         return rotation_rows(x, info)
     if method == "scipy_blas":
         routine = "snrm2" if x.dtype == np.float32 else "dnrm2"
-        info["routine"] = routine
+        if info is not None:
+            info["routine"] = routine
         if blas is None or not hasattr(blas, routine):
             raise NotImplementedError(BLAS_ERROR if blas is None else routine)
         norm = getattr(blas, routine)
         # f2py boxes the BLAS real return. Restore its declared width for division.
         returned = [norm(row) for row in x]
-        info["wrapper_return_type"] = type(returned[0]).__name__
+        if info is not None:
+            info["wrapper_return_type"] = type(returned[0]).__name__
         lengths = np.array(returned, dtype=x.dtype)[:, None]
     else:
         if method == "numpy_scaled":
             scale = np.max(np.abs(x), axis=1, keepdims=True)
             x = x / scale
-            info.update(scale_dtype=str(scale.dtype), coordinates_dtype=str(x.dtype))
+            if info is not None:
+                info.update(scale_dtype=str(scale.dtype), coordinates_dtype=str(x.dtype))
         lengths = np.linalg.norm(x, axis=1, keepdims=True)
-    info["norm_dtype"] = str(lengths.dtype)
+    if info is not None:
+        info["norm_dtype"] = str(lengths.dtype)
     return np.divide(x, lengths, out=out)
 
 

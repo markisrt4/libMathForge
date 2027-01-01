@@ -85,7 +85,10 @@ class Session:
             self.experiment = None
             require(positive(size, MAX_SIZE), "invalid size")
             if "adapter" in args:
-                from batch_normalization import Batch
+                if __package__:
+                    from .batch_normalization import Batch
+                else:
+                    from batch_normalization import Batch
                 require(args.keys() == {"size", "workload", "domain", "adapter", "config"}
                         and isinstance(args["config"], dict)
                         and args["config"].keys() == {"format", "allocation", "seed"},

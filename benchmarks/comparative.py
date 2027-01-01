@@ -218,6 +218,8 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
             elif not fmt:
                 selected = worker.select()
             backend, isa = execution_labels(workload, selected)
+            if batch_config and fmt not in (*batches.BASES, *batches.KERNELS):
+                backend, isa = fmt.split("_")[0], "unobserved"
             variants[variant] = {
                 **evidence, **selection, "native_identity": worker.info.get("native_identity"),
                 "pid": worker.info["pid"], "scan_selection": selected,
@@ -227,6 +229,8 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
             invocation = Invocation(worker, variant, workload, passes, config, log, target)
             adapters.append(adapter_type(workload, variant, "item", config,
                                          invocation.action, invocation.check))
+        if batch_config:
+            del qualification
         report = compare_workloads(tuple(adapters), repetitions=repetitions,
                                    interleaved=interleaved, cooldown_celsius=cooldown_celsius,
                                    cooldown_seconds=cooldown_seconds, max_retries=max_retries)
