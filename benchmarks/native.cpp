@@ -36,6 +36,7 @@ constexpr Candidate candidates[] = {
     {"NEON_WITHOUT_AES", ScanImplementation::neon_without_aes},
 };
 const Candidate* requested = nullptr;
+detail::ScanResult last_scan{false, "", ""};
 
 detail::ScanExecution execute_scan() {
     if (requested) {
@@ -46,7 +47,13 @@ detail::ScanExecution execute_scan() {
 }
 
 bool actual_matches(const detail::ScanExecution& execution) {
-    return !requested || std::string_view(execution.result.target) == requested->name;
+    if (!requested) {
+        return true;
+    }
+    const auto backend = requested->implementation == ScanImplementation::portable
+                             ? "portable" : "highway";
+    return std::string_view(execution.result.target) == requested->name &&
+           std::string_view(execution.result.backend) == backend;
 }
 
 bool near(double actual, double expected) {
@@ -141,8 +148,18 @@ extern "C" const char* mf_isa() {
     return execute_scan().result.target;
 }
 
+// Read the observed pass after timing without executing another scan.
+extern "C" const char* mf_last_backend() {
+    return last_scan.backend;
+}
+
+extern "C" const char* mf_last_isa() {
+    return last_scan.target;
+}
+
 extern "C" bool mf_scan() {
     const auto execution = execute_scan();
+    last_scan = execution.result;
     return execution.result.finite && actual_matches(execution);
 }
 

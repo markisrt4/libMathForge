@@ -10,8 +10,10 @@ from pathlib import Path
 from time import monotonic_ns
 
 if __package__:
+    from .run import scan_request
     from .worker import LIMIT, VERSION, RequestError
 else:
+    from run import scan_request
     from worker import LIMIT, VERSION, RequestError
 
 
@@ -104,7 +106,7 @@ class Worker:
             elif op == "reset":
                 self.size = None
             elif op == "batch":
-                return self._batch_result(result, round_trip, args["passes"])
+                return self._batch_result(result, round_trip, args["passes"], args.get("scan_target"))
             return result
         except RequestError:
             raise
@@ -118,10 +120,15 @@ class Worker:
             self._reap()
             raise
 
-    def _batch_result(self, result, round_trip, passes):
+    def _batch_result(self, result, round_trip, passes, target):
         native = result.get("native_elapsed_ns")
         items = result.get("processed_items")
-        if (result.keys() != {"native_elapsed_ns", "processed_items"}
+        fields = {"native_elapsed_ns", "processed_items"}
+        if target is not None:
+            fields.add("actual")
+            if result.get("actual") != scan_request(target):
+                raise WorkerError("invalid scan execution evidence")
+        if (result.keys() != fields
                 or self.size is None or not valid_batch(native, round_trip, items, self.size * passes)):
             raise WorkerError("invalid batch timing evidence")
         return {**result, "round_trip_elapsed_ns": round_trip,
@@ -136,8 +143,11 @@ class Worker:
     def parity(self):
         return self._request("parity")["parity"]
 
-    def batch(self, workload, passes):
-        return self._request("batch", workload=workload, passes=passes)
+    def batch(self, workload, passes, *, scan_target=None):
+        args = {"workload": workload, "passes": passes}
+        if scan_target is not None:
+            args["scan_target"] = scan_target
+        return self._request("batch", **args)
 
     def reset(self):
         self._request("reset")

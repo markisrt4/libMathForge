@@ -9,10 +9,10 @@ from time import monotonic_ns
 
 if __package__:
     from .deployment import native_identity, unavailable
-    from .run import MAX_PASSES, MAX_SIZE, WORKLOADS, load_module
+    from .run import MAX_PASSES, MAX_SIZE, WORKLOADS, load_module, scan_request
 else:
     from deployment import native_identity, unavailable
-    from run import MAX_PASSES, MAX_SIZE, WORKLOADS, load_module
+    from run import MAX_PASSES, MAX_SIZE, WORKLOADS, load_module, scan_request
 
 VERSION = 1
 LIMIT = 16384
@@ -32,16 +32,18 @@ def positive(value, maximum):
 
 
 class Session:
-    """Own the only module and its process-global target mask."""
+    """Own the only module and its private scan selection."""
 
     def __init__(self):
         self.module = None
         self.size = None
+        self.target = ""
         self.verified = False
         self.stopped = False
 
     def reset(self):
         self.size = None
+        self.target = ""
         self.verified = False
         if self.module is not None:
             require(self.module.mf_select(b""), "target reset failed")
@@ -91,6 +93,7 @@ class Session:
             if target and target != isa:
                 self.reset()
                 raise RequestError("selected ISA differs from request")
+            self.target = target
             return {"backend": self.module.mf_backend().decode(), "isa": isa}
         if op == "parity":
             self.verified = False
@@ -102,6 +105,11 @@ class Session:
             require(self.verified, "parity required")
             workload = args.get("workload")
             passes = args.get("passes")
+            requested = None
+            if "scan_target" in args:
+                target = args.pop("scan_target")
+                require(workload == "scan" and target == self.target, "wrong scan selection")
+                requested = scan_request(target)
             require(args.keys() == {"workload", "passes"} and workload in WORKLOADS
                     and positive(passes, MAX_PASSES), "invalid batch")
             index = WORKLOADS.index(workload)
@@ -112,8 +120,14 @@ class Session:
             elapsed = monotonic_ns() - start
             require(success, "native batch failed")
             require(type(elapsed) is int and elapsed > 0, "invalid native duration")
+            result = {"native_elapsed_ns": elapsed, "processed_items": self.size * passes}
+            if requested:
+                actual = {"backend": self.module.mf_last_backend().decode(),
+                          "isa": self.module.mf_last_isa().decode()}
+                require(actual == requested, "unexpected scan fallback")
+                result["actual"] = actual
             self.verified = True
-            return {"native_elapsed_ns": elapsed, "processed_items": self.size * passes}
+            return result
         raise RequestError("unknown operation")
 
 

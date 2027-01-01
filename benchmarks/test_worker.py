@@ -98,6 +98,21 @@ class ProtocolTest(unittest.TestCase):
         self.rejected_batch()
         self.native.mf_select.assert_called_with(b"")
 
+    def test_explicit_batch_observes_execution_after_selection(self):
+        self.ready()
+        self.native.mf_isa.return_value = b"AVX2"
+        self.send("select", target="AVX2")
+        self.send("parity")
+        args = {"workload": "scan", "passes": 1, "scan_target": "AVX2"}
+        self.assertIn("error", self.send("batch", **{**args, "scan_target": "scalar"}))
+        self.assertIn("error", self.send("batch", **{**args, "workload": "summary"}))
+        self.native.mf_batch.assert_not_called()
+        self.native.mf_last_backend.return_value = b"portable"
+        self.native.mf_last_isa.return_value = b"scalar"
+        self.assertEqual(self.send("batch", **args)["error"], "unexpected scan fallback")
+        self.native.mf_batch.reset_mock()
+        self.rejected_batch()
+
     def test_invocation_and_round_trip_boundaries(self):
         events = []
 
@@ -193,6 +208,15 @@ class LifecycleTest(unittest.TestCase):
     def setUp(self):
         if MODULE is None:
             self.skipTest("pass the built mathforge_bench module for lifecycle tests")
+
+    def test_explicit_portable_execution(self):
+        with Worker(MODULE) as client:
+            client.prepare(17)
+            expected = {"backend": "portable", "isa": "scalar"}
+            self.assertIn("scalar", client.info["targets"])
+            self.assertEqual(client.select("scalar"), expected)
+            self.assertTrue(client.parity())
+            self.assertEqual(client.batch("scan", 2, scan_target="scalar")["actual"], expected)
 
     def test_independent_persistent_workers(self):
         with Worker(MODULE) as first, Worker(MODULE) as second:

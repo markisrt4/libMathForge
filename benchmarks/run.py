@@ -11,6 +11,16 @@ if __package__:
 else:
     from deployment import association, native_identity, python_identity, reconcile
 
+SCAN_TARGETS = {"scalar": "portable", "AVX2": "highway", "NEON_WITHOUT_AES": "highway"}
+
+
+def scan_request(target):
+    """The explicit scan contract shared by collection and offline validation."""
+    if not isinstance(target, str) or target not in SCAN_TARGETS:
+        raise ValueError(f"Unsupported scan candidate: {target}")
+    return {"backend": SCAN_TARGETS[target], "isa": target}
+
+
 SCANNING = ("scan", "summary")
 WORKLOADS = (*SCANNING, "rotation", "covariance", "mercator")
 MAX_SIZE = 1048576
@@ -24,6 +34,11 @@ def load_module(path):
         function = getattr(module, "mf_" + name)
         function.argtypes = []
         function.restype = ctypes.c_char_p if name in ("backend", "isa", "targets") else ctypes.c_bool
+    for name in ("mf_last_backend", "mf_last_isa"):
+        function = getattr(module, name, None)
+        if function is not None:
+            function.argtypes = []
+            function.restype = ctypes.c_char_p
     module.mf_batch.argtypes = [ctypes.c_size_t, ctypes.c_size_t]
     module.mf_prepare.argtypes = [ctypes.c_size_t]
     module.mf_select.argtypes = [ctypes.c_char_p]
@@ -64,7 +79,7 @@ def measure(module, name, size, args):
 
 
 def collect(module, args):
-    """Only benchmark targets returned by the unmasked Highway runtime."""
+    """Only benchmark explicit candidates advertised by the guarded native module."""
     targets = module.mf_targets().decode().split()
     records = []
     for size in args.sizes:
