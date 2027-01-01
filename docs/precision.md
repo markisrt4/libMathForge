@@ -429,3 +429,88 @@ loaded library paths, versions, threading layers and thread counts where
 available. Missing diagnostics do not establish an absent capability.
 A loaded BLAS or SIMD feature does not prove execution of a particular
 kernel. The campaign does not change thread counts.
+
+## Comparative batch performance (MF-O09c.1)
+
+Use the maintainer build and external environment above with Forge Platform
+0.4.2. NumPy is required only for the external modes. Install optional SciPy
+and threadpoolctl in the worker interpreter's environment. Workers run
+with Python user-site packages disabled. Set thread controls before starting
+Python and use the same placement and cooldown settings for related runs.
+
+```bash
+ctest --test-dir "$build" -R 'mathforge_benchmark_(workers|native_comparative)' \
+    --output-on-failure --no-tests=error
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+for allocation in inclusive preallocated; do
+    report="$build/quaternion-fp32-ordinary-$allocation.json"
+    python3 benchmarks/comparative.py "$build/mathforge_bench.so" \
+        --workload range_quaternion --batch-format fp32 --seed 811 \
+        --input-range ordinary --allocation "$allocation" --size 256 \
+        --passes 8 --warmups 3 --repetitions 7 --max-retries 2 \
+        --summary-only --output "$report"
+    python3 benchmarks/compare.py "$report" --summary-only
+done
+```
+
+Use a new file per run. Substitute `range_normalize` for XYZ, `fp64` for
+binary64 and any of `ordinary`, `broad`, `subnormal`, `near_overflow`,
+`mixed` or `boundary` for the input range. Size counts rows. Start small.
+Full-batch Decimal qualification and replay can dominate wall time and
+memory for large sizes. The reported times exclude both. Omitting
+`--batch-format` retains the original comparative modes.
+
+### Reading the measurements
+
+Each scheduled implementation has a persistent worker. Forge Platform
+interleaves trials by default and retains the existing observer affinity,
+thermal, retry and rejection checks. Observer affinity does not certify
+worker placement. The parity callback verifies repeatability against the
+untimed output bytes. Numerical eligibility is evaluated separately.
+
+- `timer=api` measures a Python loop calling one complete batch per pass.
+  MathForge calls the private ctypes adapter. NumPy uses axis-wise norm
+  and division, optionally in scaled coordinates. SciPy BLAS runs a
+  **Python loop over rows** calling snrm2 or dnrm2, followed by batch
+  division. Rotation uses one stacked WXYZ conversion and extraction.
+- `timer=native` measures the two MathForge `_kernel` controls with one
+  ctypes call for all passes and a preallocated destination. As in the
+  existing native benchmark, the interval includes the single call boundary.
+  No external Python interval is labeled as kernel time.
+- `inclusive` allocates the returned array per API call. `preallocated`
+  reuses the output buffer. Temporary scales, scaled coordinates, norm
+  arrays and the BLAS result list still allocate where applicable.
+  Input and output byte counts describe array payloads, excluding temporary
+  storage, allocator overhead, retained evidence and process memory.
+  Rotation lacks an output-buffer API and only supports quaternions.
+- Median latency and its median absolute deviation (MAD) are nanoseconds
+  per batch pass. Throughput and its MAD are rows per second. Round-trip
+  and overhead medians cover the whole multi-pass worker request. Overhead
+  is round-trip time less the worker interval. Raw attempts include warmups,
+  measured intervals, controller observations and rejected trials.
+
+### Numerical eligibility and replay
+
+Before scheduling, each worker runs the selected API on the same seeded
+fixture. The controller scores every output component with the converged
+oracle at the returned precision. A nonfinite result, unexpected zero or
+absolute component error above 32 output-format machine epsilons on the
+unit scale excludes the method from speedup comparisons. This research
+screen does not imply a ULP guarantee. Inspect dtype promotion and the
+full error distributions before interpreting ratios.
+
+A repeatable invalid output can still have diagnostic timing. Each
+`speedup_vs_robust` or `speedup_vs_hybrid_unit` divides median throughput
+by the matching baseline within the same timer class. The ratio is null
+if either side fails numerical qualification. Unsupported methods and
+rejected stacked calls appear in `skipped` without performance claims.
+An exception rejecting a stacked Rotation call leaves every row unreturned.
+Use MF-O09b for individual rejection diagnostics.
+
+Schema 2 reports retain the compiler profile, commands, available vector
+remarks, module and fixture fingerprints, package versions, SIMD and
+thread-pool snapshots, exact base64 probe outputs and raw timing evidence.
+Offline comparison regenerates inputs and references, checks hashes,
+recomputes errors and trial statistics and verifies MathForge API/kernel
+output agreement. It needs no external numerical libraries. Fingerprints
+support consistency checks and do not authenticate the archive.
