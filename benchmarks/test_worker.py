@@ -256,6 +256,33 @@ class LifecycleTest(unittest.TestCase):
                     self.assertEqual(worst["input_bits"],
                                      campaign.row_bits(inputs, width*worst["row"], width))
 
+    def test_batch_clocks_and_chunked_evidence(self):
+        from importlib.util import find_spec
+        if find_spec("numpy") is None:
+            self.skipTest("Batch adapters require NumPy")
+        import batch_normalization as batches
+
+        config = {"format": "fp64", "allocation": "preallocated", "seed": 42}
+        name = "range_quaternion"
+        size = 513
+        group = batches.Qualification(name, "boundary", size, config)
+        with Worker(MODULE) as client:
+            for method in ("hybrid_unit_kernel", "hybrid_unit", "numpy_scaled", "scipy_blas"):
+                probe = client.prepare_adapter(size, name, "boundary", method, config)
+                if probe["status"] == "unsupported":
+                    self.assertEqual(method, "scipy_blas")
+                    continue
+                self.assertEqual(probe["python_row_loop"], method == "scipy_blas")
+                self.assertGreater(len(probe["observed"]), worker.LIMIT)
+                self.assertEqual(group.score(method, probe)["components"], size*4)
+                with self.assertRaises(worker.RequestError):
+                    client.batch(name, 2)
+                self.assertTrue(client.parity())
+                timing = client.batch(name, 2)
+                key = "native_elapsed_ns" if method.endswith("_kernel") else "api_elapsed_ns"
+                self.assertEqual(timing[key] + timing["overhead_ns"], timing["round_trip_elapsed_ns"])
+                self.assertEqual(timing["processed_items"], 2*size)
+
     def test_optional_external_campaign(self):
         try:
             import external_normalization as adapters

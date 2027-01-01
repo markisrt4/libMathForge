@@ -1,6 +1,7 @@
 """Exercise independently compiled profiles through the real comparative runner."""
 
 import json
+from importlib.util import find_spec
 import subprocess
 import sys
 import tempfile
@@ -10,6 +11,47 @@ from comparative import compare
 from precision import NORMALIZATIONS, NORMS, SHAPES, variants as precision_variants
 from reporting import precision_baseline, summarize
 from run import GEOMETRIC, WORKLOADS, build_evidence
+
+
+def qualify_batches(module):
+    """Exercise the released scheduler and replay in both clock and allocation modes."""
+    for name, fmt, domain, allocation in (
+            ("range_normalize", "fp32", "subnormal", "preallocated"),
+            ("range_quaternion", "fp64", "ordinary", "inclusive")):
+        report = compare([module], name, batch_format=fmt, domain=domain, allocation=allocation,
+                         size=33, seed=123, passes=2, warmups=1, repetitions=2)
+        restored = json.loads(json.dumps(report, allow_nan=False))
+        summary = summarize(restored)
+        if summary != report["summary"]:
+            raise RuntimeError("Batch replay changed results")
+        rows = summary["variants"]
+        if rows["robust"]["timer"] != "api" or rows["robust_kernel"]["timer"] != "native":
+            raise RuntimeError("Batch clocks conflated")
+        if rows["numpy_scaled"]["allocation"] != allocation:
+            raise RuntimeError("Wrong output allocation")
+        if domain == "subnormal":
+            invalid = rows["numpy_norm"]
+            if (not invalid["nonfinite"] or invalid["eligible"] or invalid["speedup_vs_robust"] is not None
+                    or invalid["speedup_vs_hybrid_unit"] is not None):
+                raise RuntimeError("Invalid norm results treated as equivalent")
+            if summary["skipped"]["scipy_rotation"]["status"] != "unsupported":
+                raise RuntimeError("Rotation accepted vector rows")
+        elif rows["robust"]["speedup_vs_robust"] != 1 or rows["hybrid_unit"]["speedup_vs_hybrid_unit"] != 1:
+            raise RuntimeError("Incorrect API baseline")
+        probe = restored["variants"]["numpy_scaled"]["batch"]
+        for mapping, key, bad in ((probe, "fixture_sha256", "changed"),
+                                  (probe, "observed", ""), (probe, "timer", "native"),
+                                  (probe["metrics"], "unexpected_zero", -1),
+                                  (probe, "output_bytes", 0)):
+            original = mapping[key]
+            mapping[key] = bad
+            try:
+                summarize(restored)
+            except ValueError:
+                pass
+            else:
+                raise RuntimeError(f"Accepted invalid batch field {key}")
+            mapping[key] = original
 
 
 def qualify(source, cmake, compiler, sdk):
@@ -42,6 +84,8 @@ def qualify(source, cmake, compiler, sdk):
             if len(candidates) != 1:
                 raise RuntimeError(f"Expected one benchmark module: {candidates}")
             modules.append(candidates[0])
+        if find_spec("numpy") is not None:
+            qualify_batches(modules[1])
         for workload in SHAPES:
             domain = "heterogeneous" if workload in NORMS else "ordinary"
             report = compare([modules[1]], workload, domain=domain, size=257, passes=8,
