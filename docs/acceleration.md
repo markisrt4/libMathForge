@@ -17,7 +17,8 @@ CPU probing. Guarded dispatch uses native CPU evidence at runtime. Compiler and 
 from the active CMake toolchain.
 
 MathForge builds five PIC static libraries, an interface aggregate and
-optional Python bindings. Only the five libraries receive profile options.
+optional Python bindings. The five libraries and the optional benchmark
+precision object receive profile options.
 The existing Debug and Release presets already export compile commands.
 Forge CI uses Debug, GCC and Clang with warnings as errors. Its defaults,
 the GTest suites and the Python build remain unchanged. The SDK relocation
