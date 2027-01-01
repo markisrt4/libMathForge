@@ -57,7 +57,9 @@ class Session:
                       "targets": self.module.mf_targets().decode().split(), "workloads": WORKLOADS}
             # Leave space for the response envelope even on very large topologies.
             if len(json.dumps(result)) + 128 > LIMIT:
-                result["native_identity"] = unavailable()
+                result["native_identity"].update(unavailable())
+                if len(json.dumps(result)) + 128 > LIMIT:
+                    result["native_identity"] = unavailable()
             return result
         if op == "shutdown":
             require(not args, "unexpected arguments")

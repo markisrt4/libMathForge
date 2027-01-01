@@ -68,6 +68,13 @@ identity and unmatched policy records select portable. Never infer a board
 model from instruction masks. A fingerprint identifies a deployment only.
 Every candidate still requires the existing runtime execution guards.
 
+Use the [benchmark identity checks](benchmarks.md#deployment-identity-mf-a12f2b)
+before considering evidence for a preference. Require the exact native
+`ScanPolicyIdentity` tuple and consistent complete deployment evidence
+from the observer and every worker. Missing, partial or conflicting
+evidence permits diagnostics only. Never fill gaps from the analysis host
+or infer eligibility from a speedup.
+
 Keep standalone and explicit portable builds unchanged. Preserve existing
 build options and distinguish diagnostic overrides from automatic policy.
 Any explicit target override must still pass availability and eligibility.

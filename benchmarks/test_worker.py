@@ -56,9 +56,11 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(reply["result"]["native_identity"]["state"], "unavailable")
 
     def test_large_identity_preserves_protocol(self):
-        self.native.mf_identity.return_value = b"x" * worker.LIMIT
+        fields = {b"fingerprint": b"x" * worker.LIMIT, b"compiler": b"GNU"}
+        self.native.mf_identity.side_effect = lambda field: fields.get(field, b"")
         reply = self.send("initialize", module="test.so")
         self.assertEqual(reply["result"]["native_identity"]["state"], "unavailable")
+        self.assertEqual(reply["result"]["native_identity"]["compiler"], "GNU")
 
     def test_invalid_frames_and_version(self):
         for line in (b"{", b"[]", b"\xff", b'{"version":2,"id":1,"op":"reset","args":{}}',

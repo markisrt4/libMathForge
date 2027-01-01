@@ -110,7 +110,7 @@ kernel optimization are deferred.
 
 ## Private persistent workers (MF-A11h.2a–2b)
 
-The standalone run.py CLI and its report remain unchanged. For repeated
+The standalone run.py CLI retains schema 1. For repeated
 requests against trusted local builds, use one Worker context per module.
 Each context starts a new Python interpreter on Linux or Termux and loads
 one library with run.load_module. Only the child touches its native buffers
@@ -147,7 +147,7 @@ receives a null ID. Native stdout is discarded and stderr is inherited.
 
 | Operation | Arguments | State and result |
 | --- | --- | --- |
-| initialize | module path | Once per process. Returns pid, targets and workloads. |
+| initialize | module path | Once per process. Returns pid, targets, workloads and native_identity. |
 | prepare | size, integer 1–1048576 | Allocates inputs. Every attempt clears parity. |
 | select | target string | Requires preparation. Empty selects the default. Clears parity and returns backend and actual ISA. Unsupported native selection or ISA mismatch resets preparation. |
 | parity | none | Requires preparation. Checks the complete native fixture. Only success enables batches. |
@@ -301,6 +301,39 @@ observer inputs. They require no compiled modules. The native CTest entry
 mathforge_benchmark_comparative uses the configured Python interpreter
 and skips with code 77 if the exact distribution is absent. A skip leaves
 comparative integration unqualified.
+
+## Deployment identity (MF-A12f.2b)
+
+For matched runs, enable the installed SDK with `MATHFORGE_PLATFORM=ON`
+even for the portable reference. The build-only module reads the same
+`ScanIdentity` snapshot as automatic scan dispatch. Each worker returns
+its own `native_identity` during initialization, before any timed batch.
+The controller separately records `python_identity` from Forge Platform
+`cpu.discover_identity()`. Schema 2 stores the native observation under
+each variant. Timed schema 1 reports store both observations at the top
+level. Untimed parity still needs no Python SDK.
+
+Both observations carry a state and an opaque fingerprint. Offline
+comparison checks exact equality of complete fingerprints across the
+group, including the baseline. It also checks the module's compiler ID
+and version, effective profile and Highway version against its adjacent
+build report. A portable SDK baseline can corroborate deployment without
+a Highway version. A standalone module, a missing ABI entry point or a
+fingerprint too large for the worker frame yields unavailable evidence.
+
+Read `identity_status` for the individual result (`matched`, `partial`,
+`unavailable`, `deployment_mismatch` or `build_mismatch`). A matched
+candidate can still have `identity_eligible=false` if another observation
+fails. Only a consistent group can supply a dispatch build's
+`policy_identity` with deployment, compiler, compiler_version, profile
+and highway_version. Otherwise the key is null. Older supported reports
+without these fields remain usable for diagnostic timings. Offline
+comparison recomputes the association from raw observations, without
+probing the analysis host or trusting a cached summary.
+
+Identity eligibility alone cannot qualify a preference. Retain the actual
+implementation, workload, size, parity, placement and timing evidence
+required by the [dispatch policy](dispatch-policy.md).
 
 ## Qualifying schema 2 results
 
