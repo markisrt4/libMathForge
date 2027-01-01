@@ -45,15 +45,19 @@ double segment_distance_m(GeodeticPoint point, GeodeticPoint first, GeodeticPoin
     const auto a = relative(point, first);
     const auto b = relative(point, second);
     const auto ab = relative(second, first);
-    const auto ba = relative(first, second);
+    const double tangent = std::hypot(ab.y, ab.z);
     double best = std::min(angle(a), angle(b));
     // Both endpoint tangents must face the query for an interior perpendicular.
-    if (std::hypot(ab.y, ab.z) > 8 * std::numeric_limits<double>::epsilon() &&
-        ab.y * a.y + ab.z * a.z > 0 && ba.y * b.y + ba.z * b.z > 0) {
-        const double normal = ab.y * a.z - ab.z * a.y;
+    if (tangent > 8 * std::numeric_limits<double>::epsilon()) {
         const double along = ab.y * a.y + ab.z * a.z;
-        const double radial = a.x * std::hypot(ab.y, ab.z);
-        best = std::min(best, std::atan2(std::abs(normal), std::hypot(along, radial)));
+        if (along > 0) {
+            const auto ba = relative(first, second);
+            if (ba.y * b.y + ba.z * b.z > 0) {
+                const double normal = ab.y * a.z - ab.z * a.y;
+                const double radial = a.x * tangent;
+                best = std::min(best, std::atan2(std::abs(normal), std::hypot(along, radial)));
+            }
+        }
     }
     return sphere.radius_m * best;
 }

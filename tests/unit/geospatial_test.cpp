@@ -75,6 +75,8 @@ TEST(SphericalSegment, CrossTrackAndEndpointCases) {
     const GeodeticPoint east{0, half_pi};
     EXPECT_NEAR(segment_distance_m({0.2, 0.4}, {}, east, unit), 0.2, 1e-15);
     EXPECT_NEAR(segment_distance_m({0, -0.2}, east, {}, unit), 0.2, 1e-15);
+    EXPECT_NEAR(segment_distance_m({0, -0.2}, {}, east, unit), 0.2, 1e-15);
+    EXPECT_NEAR(segment_distance_m({0.2, 0.4}, east, {}, unit), 0.2, 1e-15);
     EXPECT_NEAR(segment_distance_m({0, pi}, {0, pi - 0.1}, {0, -pi + 0.1}, unit), 0, 1e-15);
     EXPECT_NEAR(segment_distance_m({0, 0.1}, {}, {}, mean_earth), 0.1 * mean_earth.radius_m, 1e-8);
     EXPECT_EQ(segment_distance_m({half_pi, 2}, {half_pi, 1}, {}, unit), 0);
