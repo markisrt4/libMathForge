@@ -256,6 +256,50 @@ class LifecycleTest(unittest.TestCase):
                     self.assertEqual(worst["input_bits"],
                                      campaign.row_bits(inputs, width*worst["row"], width))
 
+    def test_optional_external_campaign(self):
+        try:
+            import external_normalization as adapters
+        except ModuleNotFoundError as exc:
+            if exc.name != "numpy":
+                raise
+            self.skipTest("External qualification requires NumPy")
+        report = campaign.qualify(load_module(MODULE), 811, 6, external=True)
+        self.assertEqual(report, json.loads(json.dumps(report, allow_nan=False)))
+        runtime = report["external_runtime"]
+        self.assertIn("threadpools", runtime)
+        self.assertIn("numpy_runtime", runtime)
+        self.assertTrue(runtime["versions"]["numpy"])
+        for row in report["results"]:
+            width = SHAPES[row["workload"]][0]
+            dtype = "float32" if row["format"] == "fp32" else "float64"
+            external = row["external"]
+            for method in ("numpy_norm", "numpy_scaled", "scipy_blas", "scipy_rotation"):
+                entry = external[method]
+                self.assertEqual(entry["input_dtype"], dtype)
+                if entry["status"] == "unsupported":
+                    self.assertTrue(entry["reason"])
+                    self.assertTrue(method.startswith("scipy_"))
+                    continue
+                self.assertEqual(entry["returned_rows"] + len(entry.get("rejected", [])), 6)
+                if entry["status"] == "rejected":
+                    self.assertEqual(method, "scipy_rotation")
+                    continue
+                self.assertEqual(entry["metrics"]["components"], width*entry["returned_rows"])
+                if method == "scipy_rotation":
+                    self.assertEqual(width, 4)
+                    self.assertIn("internal_storage_dtype", entry)
+                    self.assertIn(entry["output_dtype"], ("float32", "float64"))
+                else:
+                    self.assertEqual(entry["output_dtype"], dtype)
+                    self.assertEqual(entry["norm_dtype"], dtype)
+            if width == 3:
+                self.assertEqual(external["scipy_rotation"]["status"], "unsupported")
+            if adapters.blas is not None:
+                self.assertEqual(external["scipy_blas"]["routine"], "snrm2" if dtype == "float32" else "dnrm2")
+            if row["domain"] == "subnormal":
+                self.assertEqual(external["numpy_norm"]["metrics"]["nonfinite"], width*6)
+                self.assertEqual(external["numpy_scaled"]["metrics"]["nonfinite"], 0)
+
     def test_norm_edge_cases(self):
         module = load_module(MODULE)
         for name in NORMS:

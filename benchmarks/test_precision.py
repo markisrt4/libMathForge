@@ -53,6 +53,38 @@ class PrecisionTest(unittest.TestCase):
             self.assertIsNone(invalid["worst"])
             self.assertIsNone(invalid["ulp_percentiles"]["p99"])
 
+    def test_rotation_rejection_and_promoted_output(self):
+        try:
+            import external_normalization as adapters
+        except ModuleNotFoundError as exc:
+            if exc.name != "numpy":
+                raise
+            self.skipTest("External qualification requires NumPy")
+        np = adapters.np
+
+        class FakeRotation:
+            @staticmethod
+            def from_quat(row, *, scalar_first):
+                if row[0] == 0:
+                    raise ValueError("rejected fixture")
+                return FakeRotation()
+
+            def as_quat(self, *, canonical, scalar_first):
+                return np.array([1 + 2.0**-52, 0, 0, 0], dtype=np.float64)
+
+        inputs = array("f", [0, 1, 0, 0, 1, 0, 0, 0])
+        with patch.object(adapters, "Rotation", FakeRotation):
+            result = adapters.compare(inputs, campaign.references("range_quaternion", inputs),
+                                      4, campaign.distribution, campaign.row_bits)["scipy_rotation"]
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["rejected"][0]["row"], 0)
+        self.assertEqual(result["output_dtype"], "float64")
+        worst = result["metrics"]["worst"]
+        self.assertEqual(worst["row"], 1)
+        self.assertEqual(worst["ulp"], 1)
+        self.assertEqual(worst["input_bits"][0], "0x3f800000")
+        self.assertEqual(worst["output_bits"][0], "0x3ff0000000000001")
+
     def test_known_results(self):
         v = list(map(D, (3, 4, 0)))
         self.assertEqual(reference("fp_add", v), [7, 4, 3])

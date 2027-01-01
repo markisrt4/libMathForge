@@ -55,6 +55,10 @@ def rotation_rows(x, info):
         try:
             rotation = Rotation.from_quat(row, scalar_first=True)
             output = rotation.as_quat(canonical=False, scalar_first=True)
+        except TypeError as exc:
+            if "scalar_first" in str(exc) or "canonical" in str(exc):
+                raise NotImplementedError(str(exc)) from exc
+            raise
         except (ValueError, FloatingPointError) as exc:
             rejected.append({"row": i, "reason": str(exc)})
             continue
@@ -83,7 +87,9 @@ def evaluate(method, x, info):
             raise NotImplementedError(BLAS_ERROR if blas is None else routine)
         norm = getattr(blas, routine)
         # f2py boxes the BLAS real return. Restore its declared width for division.
-        lengths = np.array([norm(row) for row in x], dtype=x.dtype)[:, None]
+        returned = [norm(row) for row in x]
+        info["wrapper_return_type"] = type(returned[0]).__name__
+        lengths = np.array(returned, dtype=x.dtype)[:, None]
     else:
         if method == "numpy_scaled":
             scale = np.max(np.abs(x), axis=1, keepdims=True)
@@ -105,7 +111,7 @@ def compare(inputs, expected, width, distribution, row_bits):
             # Preserve IEEE results, including NaNs and infinities, for the shared scorer.
             with np.errstate(all="ignore"):
                 output = evaluate(method, x, info)
-        except (NotImplementedError, TypeError) as exc:
+        except NotImplementedError as exc:
             info.update(status="unsupported", reason=str(exc))
             continue
         rejected = {case["row"] for case in info.get("rejected", ())}
