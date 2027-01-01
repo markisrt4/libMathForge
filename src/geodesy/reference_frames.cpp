@@ -13,14 +13,19 @@ Vector3 geodetic_to_ecef(GeodeticPoint point) {
     const double s = std::sin(point.latitude_rad), c = std::cos(point.latitude_rad);
     const double n = wgs84_a_m / std::sqrt(1 - wgs84_e2 * s * s);
     const double h = *point.altitude_m;
-    return {(n + h) * c * std::cos(point.longitude_rad),
-            (n + h) * c * std::sin(point.longitude_rad), (n * (1 - wgs84_e2) + h) * s};
+    const double radial = (n + h) * c;
+    return {radial * std::cos(point.longitude_rad), radial * std::sin(point.longitude_rad),
+            (n * (1 - wgs84_e2) + h) * s};
 }
 
 GeodeticPoint ecef_to_geodetic(Vector3 vector) {
     const double p = std::hypot(vector.x, vector.y);
     const double b = wgs84_a_m * std::sqrt(1 - wgs84_e2);
-    if (!vector.finite() || !std::isfinite(vector.magnitude()) || vector.magnitude() < b / 2) {
+    if (!vector.finite()) {
+        throw std::invalid_argument("Invalid terrestrial ECEF point");
+    }
+    const double magnitude = vector.magnitude();
+    if (!std::isfinite(magnitude) || magnitude < b / 2) {
         throw std::invalid_argument("Invalid terrestrial ECEF point");
     }
     if (p < 1e-8) {

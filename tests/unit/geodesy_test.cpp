@@ -2,6 +2,7 @@
 #include "mathforge/geodesy/reference_frames.hpp"
 #include "mathforge/geodesy/spherical.hpp"
 #include <gtest/gtest.h>
+#include <limits>
 #include <stdexcept>
 
 using namespace mathforge;
@@ -41,6 +42,10 @@ TEST(Geodesy, EcefRoundTrip) {
     EXPECT_NEAR(*result.altitude_m, 1234, 1e-6);
     EXPECT_DOUBLE_EQ(geodetic_to_ecef({0, 0, 0, AltitudeReference::Ellipsoid}).x, wgs84_a_m);
     EXPECT_THROW(static_cast<void>(ecef_to_geodetic({})), std::invalid_argument);
+    const double large = std::numeric_limits<double>::max();
+    EXPECT_THROW(static_cast<void>(ecef_to_geodetic({large, large, large})), std::invalid_argument);
+    const double infinity = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(static_cast<void>(ecef_to_geodetic({0, 0, infinity})), std::invalid_argument);
     EXPECT_THROW(static_cast<void>(geodetic_to_ecef({})), std::invalid_argument);
 }
 
