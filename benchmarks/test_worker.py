@@ -11,7 +11,8 @@ from unittest.mock import Mock, patch
 
 import worker
 import worker_client
-from precision import EXPONENTS, FORMATS, NORMS, RANGES, SHAPES, Experiment, variants
+from precision import (EXPONENTS, FORMATS, HYBRIDS, NORMALIZATIONS, NORMS, RANGES, SHAPES,
+                       Experiment, hybrid_counts, variants)
 from run import GEOMETRIC, MAX_PASSES, MAX_SIZE, WORKLOADS, load_module
 from worker_client import Worker, WorkerError
 
@@ -247,6 +248,10 @@ class LifecycleTest(unittest.TestCase):
                         if method == "guarded":
                             self.assertEqual(module.mf_direct_count(
                                 experiment.inputs.itemsize, width, experiment.inputs.buffer_info()[0], 1), 0)
+                        if method in HYBRIDS:
+                            scaled = int(math.isfinite(value) and value != 0)
+                            self.assertEqual(hybrid_counts(module, experiment.inputs, width),
+                                             {"direct": 0, "scaled": scaled, "robust": 1-scaled})
                         result = list(experiment.outputs)
                         if name == "range_magnitude":
                             if math.isfinite(value):
@@ -258,6 +263,31 @@ class LifecycleTest(unittest.TestCase):
                         else:
                             self.assertEqual(result, [1.0] + [0.0]*(width-1))
 
+    def test_hybrid_scaled_coordinates(self):
+        module = load_module(MODULE)
+        for name in NORMALIZATIONS:
+            width = SHAPES[name][0]
+            for fmt, maximum, tiny, tol in (
+                    ("fp32", float.fromhex("0x1.fffffep127"), 2.0**-149, 2e-7),
+                    ("fp64", sys.float_info.max, 2.0**-1074, 4e-16)):
+                for method in HYBRIDS:
+                    exp = Experiment(module, name, "ordinary", fmt+"_"+method, 1)
+                    for value in (maximum, tiny):
+                        with self.subTest(name=name, fmt=fmt, method=method, value=value):
+                            exp.inputs[0], exp.inputs[1] = value, -value
+                            for k in range(2, width):
+                                exp.inputs[k] = 0
+                            self.assertEqual(hybrid_counts(module, exp.inputs, width)["scaled"], 1)
+                            self.assertTrue(exp.batch(exp.op, 1))
+                            if method == "hybrid_unit":
+                                self.assertAlmostEqual(exp.outputs[0], math.sqrt(0.5), delta=tol)
+                                self.assertEqual(exp.outputs[1], -exp.outputs[0])
+                                self.assertTrue(all(x == 0 for x in exp.outputs[2:]))
+                            elif value == maximum:
+                                self.assertTrue(all(math.isnan(x) for x in exp.outputs))
+                            else:
+                                self.assertEqual(list(exp.outputs[:2]), [1, -1])
+
     def test_norm_worker_ranges(self):
         with Worker(MODULE) as client:
             for name in NORMS:
@@ -265,9 +295,12 @@ class LifecycleTest(unittest.TestCase):
                     for label in variants(name):
                         with self.subTest(workload=name, domain=domain, variant=label):
                             probe = client.prepare_precision(33, name, domain, label)
-                            if probe["method"] == "guarded":
+                            if probe["method"] in ("guarded", *HYBRIDS):
                                 expected = {"mixed": 0, "boundary": 21, "heterogeneous": 17}
                                 self.assertEqual(probe["routing"]["direct"], expected[domain])
+                            if probe["method"] in HYBRIDS:
+                                self.assertEqual(probe["routing"]["scaled"], 33-expected[domain])
+                                self.assertEqual(probe["routing"]["robust"], 0)
                             self.assertTrue(client.parity())
                             self.assertEqual(client.batch(name, 2)["processed_items"], 66)
 

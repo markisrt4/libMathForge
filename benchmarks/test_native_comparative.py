@@ -7,8 +7,8 @@ import tempfile
 from pathlib import Path
 
 from comparative import compare
-from precision import NORMS, SHAPES, variants as precision_variants
-from reporting import summarize
+from precision import NORMALIZATIONS, NORMS, SHAPES, variants as precision_variants
+from reporting import precision_baseline, summarize
 from run import GEOMETRIC, WORKLOADS, build_evidence
 
 
@@ -58,7 +58,16 @@ def qualify(source, cmake, compiler, sdk):
             if workload in NORMS:
                 if set(rows) != set(precision_variants(workload)) or rows["fp32"]["speedup_vs_robust"] != 1:
                     raise RuntimeError("Missing algorithm comparison")
-                restored["variants"]["fp32_guarded"]["precision"]["routing"]["direct"] += 1
+                if workload in NORMALIZATIONS:
+                    legacy = {key: restored["variants"][key]
+                              for key in precision_variants(workload, legacy=True)}
+                    if len(legacy) != 6 or precision_baseline({**restored, "variants": legacy}) != "fp64":
+                        raise RuntimeError("Legacy normalization comparison rejected")
+                    paths = restored["variants"]["fp32_hybrid_unit"]["precision"]["routing"]
+                    paths["scaled"] -= 1
+                    paths["robust"] += 1
+                else:
+                    restored["variants"]["fp32_guarded"]["precision"]["routing"]["direct"] += 1
             else:
                 restored["variants"]["fp32"]["precision"]["buffer_bytes"] += 1
             try:
