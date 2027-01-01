@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 
 import worker
 import worker_client
+from precision import EXPONENTS, FORMATS, SHAPES
 from run import GEOMETRIC, MAX_PASSES, MAX_SIZE, WORKLOADS
 from worker_client import Worker, WorkerError
 
@@ -229,6 +230,29 @@ class LifecycleTest(unittest.TestCase):
             self.assertEqual(client.select("scalar"), expected)
             self.assertTrue(client.parity())
             self.assertEqual(client.batch("scan", 2, scan_target="scalar")["actual"], expected)
+
+    def test_precision_worker(self):
+        with Worker(MODULE) as client:
+            for name in SHAPES:
+                for fmt in FORMATS:
+                    with self.subTest(workload=name, precision=fmt):
+                        probe = client.prepare_precision(33, name, "ordinary", fmt)
+                        self.assertEqual(probe["format"], fmt)
+                        self.assertGreaterEqual(probe["long_double"]["digits"], 53)
+                        self.assertEqual(probe["errors"]["nonfinite"], 0)
+                        with self.assertRaises(worker.RequestError):
+                            client.batch(name, 1)
+                        self.assertTrue(client.parity())
+                        with self.assertRaises(worker.RequestError):
+                            client.batch("scan", 1)
+                        self.assertEqual(client.batch(name, 2)["processed_items"], 66)
+            for domain in EXPONENTS:
+                probe = client.prepare_precision(32, "fp_add", domain, "fp64")
+                self.assertEqual(probe["errors"]["max_ulp"], 0)
+                self.assertTrue(client.parity())
+            client.prepare(7)
+            self.assertTrue(client.parity())
+            self.assertEqual(client.batch("scan", 1)["processed_items"], 7)
 
     def test_geometric_fixture_wrap_and_reprepare(self):
         with Worker(MODULE) as client:

@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from comparative import compare
+from precision import SHAPES
 from reporting import summarize
 from run import GEOMETRIC, WORKLOADS, build_evidence
 
@@ -41,6 +42,24 @@ def qualify(source, cmake, compiler, sdk):
             if len(candidates) != 1:
                 raise RuntimeError(f"Expected one benchmark module: {candidates}")
             modules.append(candidates[0])
+        for workload in SHAPES:
+            report = compare([modules[1]], workload, size=257, passes=8, warmups=1, repetitions=2)
+            restored = json.loads(json.dumps(report, allow_nan=False))
+            summary = summarize(restored)
+            if summary != restored["summary"] or summary["precision_baseline"] != "fp64":
+                raise RuntimeError("Precision comparison failed offline validation")
+            rows = summary["variants"]
+            if rows["fp64"]["buffer_bytes"] != 2 * rows["fp32"]["buffer_bytes"]:
+                raise RuntimeError("Precision working sets differ in element count")
+            if rows["fp64"]["native_speedup"] != 1 or rows["fp32"]["accepted"] != 2:
+                raise RuntimeError("Unexpected precision trial statistics")
+            restored["variants"]["fp32"]["precision"]["buffer_bytes"] += 1
+            try:
+                summarize(restored)
+            except ValueError:
+                pass
+            else:
+                raise RuntimeError("Corrupted precision evidence accepted")
         for workload in WORKLOADS:
             report = compare(modules, workload, size=257, passes=8,
                              warmups=1, repetitions=2)

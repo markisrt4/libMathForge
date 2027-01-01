@@ -86,6 +86,7 @@ class Session:
             require(positive(size, MAX_SIZE), "invalid size")
             if "precision" in args:
                 require(args.keys() == {"size", "precision", "workload", "domain"}
+                        and all(isinstance(args[k], str) for k in ("precision", "workload", "domain"))
                         and args["precision"] in FORMATS and args["domain"] in EXPONENTS
                         and args["workload"] in SHAPES, "invalid precision request")
                 self.experiment = Experiment(self.module, args["workload"], args["domain"],

@@ -143,6 +143,8 @@ if(MATHFORGE_BUILD_BENCHMARKS)
     if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
         find_package(Python 3.10 QUIET COMPONENTS Interpreter)
         if(Python_Interpreter_FOUND)
+            add_test(NAME mathforge_benchmark_precision
+                COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/test_precision.py")
             add_test(NAME mathforge_benchmark_comparison
                 COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/test_compare.py")
             if(UNIX)

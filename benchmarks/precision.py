@@ -12,16 +12,23 @@ SHAPES = {
     "fp_magnitude": (3, 1), "fp_normalize": (3, 3), "fp_matvec": (3, 3),
     "fp_compose": (4, 4), "fp_rotate": (3, 3), "fp_statistics": (1, 2), "fp_array": (1, 1),
 }
-EXPONENTS = {"ordinary": 0, "large": 60, "small": -60, "near_overflow": 127, "subnormal": -128}
+EXPONENTS = {"ordinary": 0, "large": 60, "small": -60, "near_overflow": 127, "subnormal": -128,
+             "native_near_overflow": 127, "native_subnormal": -128}
 FORMATS = {"fp32": "f", "fp64": "d"}
 ISAS = ("sse2", "avx", "avx2", "avx512f", "neon_fp", "sve", "sve2")
 PERIOD = 32
 
 
-def fixture(width, domain):
+def exponent(domain, fmt):
+    if fmt == "d" and domain.startswith("native_"):
+        return 1023 if domain == "native_near_overflow" else -1024
+    return EXPONENTS[domain]
+
+
+def fixture(width, domain, fmt):
     """Exactly representable binary fractions in both formats, including gradual underflow."""
     return [math.ldexp((-1 if i % 5 in (1, 4) else 1) * (16 + (13 * i % 31)),
-                      EXPONENTS[domain] - 6) for i in range(width * PERIOD)]
+                      exponent(domain, fmt) - 6) for i in range(width * PERIOD)]
 
 
 def reference(name, v):
@@ -50,7 +57,8 @@ def reference(name, v):
 
 def oracle(name, seed, n, digits):
     with localcontext() as ctx:
-        ctx.prec = digits
+        # Preserve exact dyadic inputs through cancellation even at binary64 extremes.
+        ctx.prec = digits + (800 if any(x and (abs(x) < 1e-100 or abs(x) > 1e100) for x in seed) else 0)
         data = list(map(D.from_float, seed))
         if name == "fp_statistics":
             cycles, tail = divmod(n, PERIOD)
@@ -91,13 +99,28 @@ def errors(values, expected, fmt):
         if not math.isfinite(actual):
             continue
         delta = abs(D.from_float(actual) - ref)
-        absolute.append(float(delta))
+        absolute.append(delta)
         if ref:
             relative.append(float(delta / abs(ref)))
         ulps.append(abs(rank(actual, fmt) - reference_rank(ref, fmt)))
     return {"components": len(expected), "nonfinite": len(expected) - len(absolute),
-            "max_absolute": max(absolute, default=None), "max_relative": max(relative, default=None),
+            "max_absolute": float(max(absolute)) if absolute else None,
+            "max_absolute_decimal": str(max(absolute)) if absolute else None, "max_relative": max(relative, default=None),
             "max_ulp": max(ulps, default=None)}
+
+
+def consistent(name, domain, fmt, size, metrics):
+    """Gross-error screen for the research fixture, independent of timing."""
+    if metrics["nonfinite"] or metrics["max_absolute"] is None:
+        return False
+    epsilon, quantum = (2.0**-23, 2.0**-149) if fmt == "f" else (2.0**-52, 2.0**-1074)
+    scale = 2.0**exponent(domain, fmt)
+    # Include input quantization in gradual underflow and sequential reduction growth.
+    output = 1 if name in ("fp_normalize", "fp_compose") else scale
+    if name == "fp_array":
+        output = max(output, 1)
+    bound = (32 + (size if name == "fp_statistics" else 0)) * (epsilon + quantum/scale)
+    return metrics["max_absolute"] <= output * bound
 
 
 def environment(module):
@@ -121,7 +144,7 @@ class Experiment:
         self.op = tuple(SHAPES).index(name)
         self.fmt = FORMATS[precision]
         width, components = SHAPES[name]
-        seed = fixture(width, domain)
+        seed = fixture(width, domain, self.fmt)
         source = array(self.fmt, seed)
         self.inputs = source * (size // PERIOD) + source[:width*(size % PERIOD)]
         self.outputs = array(self.fmt, [0]) * (components if name == "fp_statistics" else size*components)
@@ -135,16 +158,17 @@ class Experiment:
         self.args = (self.op, source.itemsize, self.inputs.buffer_info()[0], self.outputs.buffer_info()[0], size)
         self.evidence = {**environment(module), "format": precision, "range": domain,
                          "buffer_bytes": (len(self.inputs)+len(self.outputs))*source.itemsize,
-                         "fixture_period": PERIOD}
+                         "fixture_period": PERIOD, "scale_exponent": exponent(domain, self.fmt)}
         if not self.batch(self.op, 1):
             raise ValueError("Precision probe failed")
         self.observed = self.outputs[:len(check)]
         self.evidence["errors"] = errors(self.observed, check, self.fmt)
+        self.accurate = consistent(name, domain, self.fmt, size, self.evidence["errors"])
         self.evidence["observed"] = [x if math.isfinite(x) else None for x in self.observed]
 
     def batch(self, index, passes):
         return index == self.op and self.invoke(*self.args, passes)
 
     def parity(self):
-        return (self.batch(self.op, 1) and self.evidence["errors"]["nonfinite"] == 0
+        return (self.batch(self.op, 1) and self.accurate
                 and self.outputs[:len(self.observed)] == self.observed)

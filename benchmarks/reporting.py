@@ -5,12 +5,12 @@ from pathlib import Path
 from statistics import median
 
 if __package__:
-    from .precision import EXPONENTS, FORMATS, PERIOD, SHAPES, errors, fixture, oracle
+    from .precision import EXPONENTS, FORMATS, PERIOD, SHAPES, consistent, errors, exponent, fixture, oracle
     from .deployment import reconcile_group
     from .run import MAX_PASSES, MAX_SIZE, WORKLOADS, execution_labels, scan_request
     from .worker_client import valid_batch
 else:
-    from precision import EXPONENTS, FORMATS, PERIOD, SHAPES, errors, fixture, oracle
+    from precision import EXPONENTS, FORMATS, PERIOD, SHAPES, consistent, errors, exponent, fixture, oracle
     from deployment import reconcile_group
     from run import MAX_PASSES, MAX_SIZE, WORKLOADS, execution_labels, scan_request
     from worker_client import valid_batch
@@ -100,7 +100,6 @@ def precision_baseline(report):
     require(set(variants) == set(FORMATS) and domain in EXPONENTS, "Invalid precision comparison")
     baseline = variants["fp64"]
     width, components = SHAPES[name]
-    expected = oracle(name, fixture(width, domain), n, 180)
     pids = set()
     for fmt, variant in variants.items():
         pids.add(count(variant["pid"], 1))
@@ -114,10 +113,14 @@ def precision_baseline(report):
         require(probe["format"] == fmt and probe["range"] == domain and probe["fixture_period"] == PERIOD
                 and probe["buffer_bytes"] == elements * (4 if fmt == "fp32" else 8),
                 "Mismatched precision fixture")
+        require(probe["scale_exponent"] == exponent(domain, FORMATS[fmt]), "Invalid input scale")
+        expected = oracle(name, fixture(width, domain, FORMATS[fmt]), n, 180)
         values = probe["observed"]
         require(len(values) == len(expected) and all(type(v) is float and math.isfinite(v) for v in values),
                 "Missing finite precision observations")
-        require(probe["errors"] == errors(values, expected, FORMATS[fmt]), "Invalid precision errors")
+        metrics = errors(values, expected, FORMATS[fmt])
+        require(probe["errors"] == metrics and consistent(name, domain, FORMATS[fmt], n, metrics),
+                "Invalid precision errors")
     require(len(pids) == 2, "Expected separate precision workers")
     return "fp64"
 
@@ -250,7 +253,7 @@ def _summarize(report):
         }
         if research:
             probe = variant["precision"]
-            summary[name].update({k: probe[k] for k in ("format", "range", "buffer_bytes", "errors")})
+            summary[name].update({k: probe[k] for k in ("format", "range", "scale_exponent", "buffer_bytes", "errors")})
             summary[name]["relative_mad"] = summary[name]["native_mad_items_per_second"] / center
     return {("precision_baseline" if research else "portable_baseline"): baseline, "variants": summary}
 
@@ -275,7 +278,7 @@ def concise(report, summary):
     baseline = "precision_baseline" if report["workload"] in SHAPES else "portable_baseline"
     result[baseline] = summary[baseline]
     if baseline == "precision_baseline":
-        fields += ("range", "buffer_bytes", "errors", "relative_mad")
+        fields += ("range", "scale_exponent", "buffer_bytes", "errors", "relative_mad")
     result["variants"] = {name: {key: row[key] for key in fields if key in row}
                           for name, row in summary["variants"].items()}
     return result
