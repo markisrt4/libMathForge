@@ -1,6 +1,8 @@
 """Qualification of a single compiler variable across independent module builds."""
 
 import hashlib
+import json
+from pathlib import Path
 import re
 import shlex
 
@@ -31,24 +33,77 @@ def collect(path):
                          re.search("inlin|vectoriz|SLP", line, re.I)],
                 symbols=[line for line in listing.decode(errors="replace").splitlines()
                          if line.endswith(">:") and ("norm_pass<" in line or "magnitude<" in line)])
+    if "lto" in meta:
+        cost = json.loads((directory/"compiler-cost.json").read_text())
+        remarks = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                   for p in directory.glob("compiler-lto.yaml*")}
+        if remarks != cost["remarks"]:
+            raise ValueError("Changed LTO remarks")
+        meta["cost"] = cost
+        # Production and private copies have the same source basenames. Use
+        # the invocations recorded on the two benchmark targets exclusively.
+        evidence["commands"] = {unit: shlex.join(row["argv"]) for unit, row in cost["compile"].items()}
     evidence.update(module=str(path), study=meta)
     return evidence
 
 
-def flags(unit, command, meta):
-    args = shlex.split(command)
+def label(meta):
+    suffix = "-"+meta["lto"] if "lto" in meta else ""
+    return meta["level"]+"-"+meta["inline"]+suffix
+
+
+def strict_options(unit, args, meta):
     levels = [arg for arg in args if arg.startswith("-O")]
     if not levels or levels[-1] != "-"+meta["level"]:
         raise ValueError(f"{unit} effective optimization differs from {meta['level']}")
-    for flag in ("-fno-fast-math", "-ffp-contract=off", "-fno-lto"):
+    for flag in ("-fno-fast-math", "-ffp-contract=off"):
         if flag not in args:
             raise ValueError(f"{unit} missing {flag}")
     for arg in args:
         if (arg in ("-Ofast", "-ffast-math", "-funsafe-math-optimizations", "-fassociative-math",
                     "-freciprocal-math", "-ffinite-math-only", "-fno-signed-zeros", "-fapprox-func")
-                or arg.startswith(("-flto", "-mfma", "-mrecip", "-ffp-model=", "@"))
-                or (arg.startswith("-ffp-contract=") and arg != "-ffp-contract=off")):
+                or arg.startswith(("-mfma", "-mrecip", "-ffp-model=", "@"))
+                or (arg.startswith("-ffp-contract=") and arg != "-ffp-contract=off")
+                or ("lto" in meta and arg.startswith(("-fprofile", "-fauto-profile", "-fuse-ld=gold")))):
             raise ValueError(f"{unit} incompatible option {arg}")
+
+
+def lto_options(unit, args, meta, family, link=False):
+    mode = meta["lto"]
+    if mode not in ("disabled", "full", "thin") or family not in ("Clang", "GNU"):
+        raise ValueError("Unsupported LTO configuration")
+    if family == "GNU" and mode == "thin":
+        raise ValueError("GCC cannot provide ThinLTO")
+    expected = [] if link else ["-fno-lto"]
+    if mode != "disabled":
+        expected += ["-flto="+mode] if family == "Clang" else ["-flto", "-flto-partition=none"]
+    elif link:
+        expected.append("-fno-lto")
+    switches = [a for a in args if a.startswith(("-flto", "-fno-lto"))]
+    if switches != expected:
+        raise ValueError(f"{unit} LTO options {switches} expected {expected}")
+    if link:
+        backend = "-fuse-ld=lld" if family == "Clang" else "-fuse-ld=bfd"
+        if [a for a in args if a.startswith("-fuse-ld=")] != [backend] or "-Wl,-v" not in args:
+            raise ValueError("Wrong linker selection")
+        options = [a for a in args if a.startswith(("-Wl,--lto-", "-Wl,--opt-remarks-"))]
+        wanted = []
+        if family == "Clang" and mode != "disabled":
+            wanted = ["-Wl,--lto-"+meta["level"], "-Wl,--lto-CG"+meta["level"],
+                      "-Wl,--opt-remarks-filename,compiler-lto.yaml", "-Wl,--opt-remarks-format,yaml"]
+        if options != wanted:
+            raise ValueError("Incorrect LLD backend optimization or remarks")
+        expected += wanted
+    return [a for a in args if a not in expected]
+
+
+def flags(unit, command, meta, family=None):
+    args = shlex.split(command)
+    strict_options(unit, args, meta)
+    if "lto" in meta:
+        args = lto_options(unit, args, meta, family)
+    elif "-fno-lto" not in args or any(a.startswith("-flto") for a in args):
+        raise ValueError(f"{unit} expected SDK LTO disablement")
     if unit == "precision.cpp" and not any(
             arg.startswith(("-Rpass", "-fopt-info")) and "inline" in arg for arg in args):
         raise ValueError("Missing inlining diagnostics")
@@ -62,46 +117,100 @@ def flags(unit, command, meta):
                                                        "-fopt-info", "-DMATHFORGE_SCAN_PROFILE="))]
 
 
+def cost_summary(meta):
+    cost = meta["cost"]
+    rows = cost["compile"].values()
+    return {"lto": meta["lto"], "build_elapsed_ns": cost["build_elapsed_ns"],
+            "compile_elapsed_ns": sum(row["elapsed_ns"] for row in rows),
+            "compile_peak_rss_kib": max(row["peak_rss_kib"] for row in rows),
+            "link_elapsed_ns": cost["link"]["elapsed_ns"],
+            "link_peak_rss_kib": cost["link"]["peak_rss_kib"],
+            "linker_version": cost["link"]["linker_version"]}
+
+
+def validate_cost(meta, family, commands):
+    cost = meta["cost"]
+    link = cost["link"]
+    if (cost["compile"].keys() != STUDY_UNITS or cost["log_sha256"] != meta["log_sha256"]
+            or link["module_sha256"] != meta["module_sha256"]
+            or cost["build_argv"] != ["cmake", "--build", ".", "--target", "mathforge_bench",
+                                      "--parallel", "1", "--verbose"]):
+        raise ValueError("Incomplete or mismatched clean build evidence")
+    for unit, row in [*cost["compile"].items(), ("link", link)]:
+        for key in ("elapsed_ns", "peak_rss_kib"):
+            if type(row[key]) is not int or row[key] <= 0:
+                raise ValueError(f"Invalid {unit} {key}")
+        argv = row["argv"]
+        if not argv or argv[0] != meta["compiler_path"]:
+            raise ValueError(f"Wrong compiler for {unit}")
+        if unit != "link" and (shlex.split(commands[unit]) != argv or "-c" not in argv
+                               or Path(argv[argv.index("-c")+1]).name != unit):
+            raise ValueError(f"Changed compiler invocation for {unit}")
+    totals = cost_summary(meta)
+    if (type(cost["build_elapsed_ns"]) is not int or
+            totals["compile_elapsed_ns"] + totals["link_elapsed_ns"] > cost["build_elapsed_ns"]):
+        raise ValueError("Inconsistent serial build time")
+    if not link["linker_version"].startswith("LLD " if family == "Clang" else "GNU ld "):
+        raise ValueError("Linker version does not match compiler study")
+    if family == "Clang" and meta["lto"] != "disabled":
+        pattern = r"compiler-lto\.yaml" if meta["lto"] == "full" else r"compiler-lto\.yaml\.thin\.\d+\.yaml"
+        if not any(re.fullmatch(pattern, filename) for filename in cost["remarks"]):
+            raise ValueError("Missing LLD remarks identity")
+    for filename, digest in cost["remarks"].items():
+        if (not re.fullmatch(r"compiler-lto\.yaml(?:\.thin\.\d+\.yaml)?", filename)
+                or not re.fullmatch("[0-9a-f]{64}", digest)):
+            raise ValueError("Invalid optimization remarks manifest")
+    strict_options("link", link["argv"], meta)
+    args = lto_options("link", link["argv"], meta, family, link=True)
+    return link["linker_version"], [a for a in args if not a.startswith(("-O", "-fopt-info"))]
+
+
 def validate(variants):
     if len(variants) < 2:
         raise ValueError("Expected independent study builds")
     identities, pids, modules = {}, set(), set()
     common = None
-    for label, row in variants.items():
+    for name, row in variants.items():
         meta, profile = row["study"], row["profile"]
         level, mode = meta["level"], meta["inline"]
         if (mode not in MODES or level not in LEVELS.values() or level != LEVELS.get(profile["effective"])
                 or profile["requested"] != profile["effective"] or profile["configuration"] != "Release"
                 or profile["backend"] != "portable" or not profile["provider"].startswith("ForgePlatform-")
-                or label != level+"-"+mode):
-            raise ValueError(f"{label} invalid study profile")
+                or name != label(meta)):
+            raise ValueError(f"{name} invalid study profile")
         for field in ("compiler_sha256", "sources_sha256", "module_sha256", "assembly_sha256", "log_sha256"):
             if not re.fullmatch("[0-9a-f]{64}", meta[field]):
-                raise ValueError(f"{label} invalid {field}")
+                raise ValueError(f"{name} invalid {field}")
         for field in ("module_bytes", "assembly_bytes"):
             if type(meta[field]) is not int or meta[field] <= 0:
-                raise ValueError(f"{label} invalid {field}")
+                raise ValueError(f"{name} invalid {field}")
         native = row["native_identity"]
         if (native["profile"] != profile["effective"]
                 or native["compiler"]+" "+native["compiler_version"] != profile["compiler"]):
-            raise ValueError(f"{label} loaded compiler identity mismatch")
+            raise ValueError(f"{name} loaded compiler identity mismatch")
         commands = row["commands"]
         if set(commands) != STUDY_UNITS:
             raise ValueError("Missing compiler commands")
-        identity = ([profile[k] for k in ("compiler", "compiler_target", "target", "host", "mathforge", "provider")],
+        family = native["compiler"]
+        link = validate_cost(meta, family, commands) if "lto" in meta else None
+        identity = (link, [profile[k] for k in ("compiler", "compiler_target", "target", "host", "mathforge", "provider")],
                     [meta[k] for k in ("compiler_path", "compiler_sha256", "sources_sha256", "cmake", "generator")],
-                    {unit: flags(unit, cmd, meta) for unit, cmd in commands.items()})
+                    {unit: flags(unit, cmd, meta, family) for unit, cmd in commands.items()})
         if common is not None and common != identity:
-            raise ValueError(f"{label} differing compiler, platform, sources or unrelated flags")
+            raise ValueError(f"{name} differing compiler, platform, sources or unrelated flags")
         common = identity
-        identities[level, mode] = label
+        identities[level, mode, meta.get("lto")] = name
         modules.add(row["module"])
         pids.add(row["pid"])
     if len(pids) != len(variants) or len(modules) != len(variants):
         raise ValueError("Expected isolated compiler workers and distinct modules")
-    levels, modes = zip(*identities)
+    levels, modes, ltos = zip(*identities)
+    if len(set(ltos)) > 1:
+        if len(set(levels)) != 1 or len(set(modes)) != 1 or "disabled" not in ltos:
+            raise ValueError("Change only LTO and include the disabled baseline")
+        return identities[levels[0], modes[0], "disabled"]
     if len(set(modes)) == 1:
-        return identities["O2", modes[0]]
+        return identities["O2", modes[0], ltos[0]]
     if len(set(levels)) != 1 or "default" not in modes:
         raise ValueError("Change only one compiler variable and include the default baseline")
-    return identities[levels[0], "default"]
+    return identities[levels[0], "default", ltos[0]]

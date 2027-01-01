@@ -208,7 +208,7 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
                 raise ValueError("Explicit scans require a Highway runtime-dispatch build")
             variant = fmt or target or str(path)
             if study:
-                variant = evidence["study"]["level"] + "-" + evidence["study"]["inline"]
+                variant = compiler_study.label(evidence["study"])
                 if variant in variants:
                     raise ValueError(f"Duplicate compiler variant {variant}")
             worker = stack.enter_context(Worker(path, timeout=timeout))

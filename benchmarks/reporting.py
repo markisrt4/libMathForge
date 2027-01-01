@@ -312,6 +312,8 @@ def _summarize(report):
             meta = variant["study"]
             require(deployment["identity_status"] not in ("deployment_mismatch", "build_mismatch"),
                     "Compiler deployment mismatch")
+            if "lto" in meta:
+                summary[name].update(compiler_study.cost_summary(meta))
             summary[name].update(level=meta["level"], inline=meta["inline"], module_bytes=meta["module_bytes"])
         if research:
             probe = variant["precision"]

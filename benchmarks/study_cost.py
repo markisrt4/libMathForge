@@ -57,9 +57,9 @@ def build(directory):
         link = rows.pop("link")
         result = {"compile": rows, "link": link, "build_elapsed_ns": elapsed,
                   "build_argv": command, "log_sha256": hashlib.sha256((directory/"compiler.log").read_bytes()).hexdigest()}
-        remarks = directory/"compiler-lto.yaml"
-        if remarks.exists():
-            result["remarks_sha256"] = hashlib.sha256(remarks.read_bytes()).hexdigest()
+        # Thin backends emit a separate .thin.<task>.yaml for each module.
+        result["remarks"] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                             for p in sorted(directory.glob("compiler-lto.yaml*"))}
         with (directory/"compiler-cost.json").open("x") as stream:
             json.dump(result, stream, indent=2)
 
