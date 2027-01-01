@@ -125,6 +125,53 @@ class SchemaTwoTest(unittest.TestCase):
                 "profile": name, "highway_version": highway,
             }
 
+    def explicit_report(self):
+        self.add_identity()
+        variants = self.report["variants"]
+        dispatch = variants["runtime-dispatch"]
+        labels = {"portable": "scalar", "runtime-dispatch": "NEON_WITHOUT_AES"}
+        self.report["variants"] = {}
+        for pid, (name, target) in enumerate(labels.items(), 1):
+            actual = {"backend": variants[name]["backend"], "isa": target}
+            self.report["variants"][target] = {
+                **copy.deepcopy(dispatch), **actual, "pid": pid, "module": "/test/bench.so",
+                "commands": {"native.cpp": "c++"}, "available_targets": list(labels.values()),
+                "requested": actual.copy(), "scan_selection": actual.copy(),
+            }
+        for attempt in self.report["attempts"]:
+            worker = attempt["worker"]
+            controller = attempt["controller"]
+            target = labels[worker["variant"]]
+            worker["variant"] = controller["variant"] = controller["measurement"]["name"] = target
+            for timing in (*worker["warmups"], worker["measured"]):
+                timing["actual"] = self.report["variants"][target]["scan_selection"].copy()
+
+    def test_same_build_scalar_baseline(self):
+        self.explicit_report()
+        result = summarize(self.report)
+        self.assertEqual(result["portable_baseline"], "scalar")
+        row = result["variants"]["NEON_WITHOUT_AES"]
+        self.assertTrue(row["identity_eligible"])
+        self.assertEqual(row["native_speedup"], 2)
+        self.assertEqual(row["policy_identity"]["profile"], "runtime-dispatch")
+
+    def test_explicit_provenance_required(self):
+        self.explicit_report()
+        for field, value in (("pid", 1), ("module", "/other.so"), ("available_targets", ["scalar"]),
+                             ("requested", {"backend": "portable", "isa": "scalar"}),
+                             ("scan_selection", {"backend": "highway", "isa": "NEON"})):
+            report = copy.deepcopy(self.report)
+            report["variants"]["NEON_WITHOUT_AES"][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                summarize(report)
+        for phase in ("warmups", "measured"):
+            report = copy.deepcopy(self.report)
+            worker = report["attempts"][-1]["worker"]
+            timing = worker["warmups"][0] if phase == "warmups" else worker["measured"]
+            timing["actual"] = {"backend": "portable", "isa": "scalar"}
+            with self.subTest(phase=phase), self.assertRaisesRegex(ValueError, "execution"):
+                summarize(report)
+
     def test_exact_policy_identity(self):
         self.add_identity()
         rows = summarize(self.report)["variants"]

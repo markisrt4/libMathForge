@@ -6,11 +6,11 @@ from statistics import median
 
 if __package__:
     from .deployment import reconcile_group
-    from .run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS
+    from .run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS, scan_request
     from .worker_client import valid_batch
 else:
     from deployment import reconcile_group
-    from run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS
+    from run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS, scan_request
     from worker_client import valid_batch
 
 
@@ -68,8 +68,33 @@ def controller_measurement(measurement, variant, config, timing):
                     for row in (trial, measurement)), "Inconsistent controller timing")
 
 
+def explicit_scan(variants, workload):
+    """Validate one module, one isolated worker per requested implementation."""
+    require(workload == "scan" and "scalar" in variants, "Expected an explicit scalar scan baseline")
+    baseline = variants["scalar"]
+    module = baseline["module"]
+    require(isinstance(module, str) and Path(module).is_absolute(), "Missing scan module")
+    profile = baseline["profile"]
+    require(profile["effective"] == "runtime-dispatch" and profile["backend"] == "highway",
+            "Explicit scans require a Highway runtime-dispatch build")
+    pids = set()
+    for target, variant in variants.items():
+        request = scan_request(target)
+        require(variant["module"] == module and variant["profile"] == profile
+                and variant["commands"] == baseline["commands"], "Different explicit scan builds")
+        require(isinstance(variant["available_targets"], list) and target in variant["available_targets"],
+                "Unavailable scan candidate")
+        require(variant["requested"] == request == variant["scan_selection"],
+                "Requested scan differs from observed selection")
+        pids.add(count(variant["pid"], 1))
+    require(len(pids) == len(variants), "Expected isolated candidate workers")
+
+
 def identity(variants, workload):
     require(len(variants) >= 2, "Expected at least two variants")
+    explicit = any("requested" in variant for variant in variants.values())
+    if explicit:
+        explicit_scan(variants, workload)
     builds = set()
     baselines = []
     for name, variant in variants.items():
@@ -82,7 +107,7 @@ def identity(variants, workload):
         scan = variant["scan_selection"]
         actual = (scan["backend"], scan["isa"]) if workload in SCANNING else ("compiler", "compiler-baseline")
         require(actual == (variant["backend"], variant["isa"]), "Inconsistent backend or ISA")
-        if portable(profile):
+        if portable(profile) or (explicit and name == "scalar"):
             require(scan == {"backend": "portable", "isa": "scalar"}, "Invalid portable selection")
             baselines.append(name)
     require(len(builds) == 1, "Different compiler, target, configuration or library version")
@@ -105,6 +130,10 @@ def trial(row, report):
     require(worker["variant"] == controller["variant"] and worker["parity"] is controller["parity"]
             and count(worker["size"], 1) == report["size"] and count(worker["passes"], 1) == report["passes"],
             "Mismatched worker attempt")
+    request = report["variants"][controller["variant"]].get("requested")
+    if request is not None:
+        for timing in (*worker["warmups"], worker["measured"]):
+            require(timing is not None and timing["actual"] == request, "Unexpected scan execution")
     for warmup in worker["warmups"]:
         batch(warmup, config["units_per_run"])
     timing = worker["measured"]
@@ -179,6 +208,7 @@ def _summarize(report):
         variant = variants[name]
         summary[name] = {
             **deployment,
+            **({"requested": variant["requested"]} if "requested" in variant else {}),
             "profile": variant["profile"]["effective"], "backend": variant["backend"],
             "isa": variant["isa"], **counts[name],
             "median_native_items_per_second": center,

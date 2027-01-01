@@ -11,12 +11,12 @@ from pathlib import Path
 if __package__:
     from .deployment import python_identity
     from .reporting import PLATFORM_VERSION, summarize, trial_counts
-    from .run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS, build_evidence
+    from .run import MAX_PASSES, MAX_SIZE, SCAN_TARGETS, SCANNING, WORKLOADS, build_evidence, scan_request
     from .worker_client import RequestError, Worker, WorkerError
 else:
     from deployment import python_identity
     from reporting import PLATFORM_VERSION, summarize, trial_counts
-    from run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS, build_evidence
+    from run import MAX_PASSES, MAX_SIZE, SCAN_TARGETS, SCANNING, WORKLOADS, build_evidence, scan_request
     from worker_client import RequestError, Worker, WorkerError
 
 
@@ -38,13 +38,14 @@ def platform_api():
 class Invocation:
     """Bind one adapter to a persistent worker and the shared callback log."""
 
-    def __init__(self, worker, variant, workload, passes, config, log):
+    def __init__(self, worker, variant, workload, passes, config, log, target=None):
         self.worker = worker
         self.variant = variant
         self.workload = workload
         self.passes = passes
         self.config = config
         self.log = log
+        self.target = target
         self.current = None
 
     def check(self):
@@ -67,7 +68,8 @@ class Invocation:
             raise RuntimeError("Unexpected Forge Platform action sequence")
         warming = len(attempt["warmups"]) < self.config.warmups
         try:
-            timing = self.worker.batch(self.workload, self.passes)
+            options = {"scan_target": self.target} if self.target else {}
+            timing = self.worker.batch(self.workload, self.passes, **options)
         except (RequestError, WorkerError, OSError) as error:
             attempt["failure"] = {"phase": "warmup" if warming else "measured",
                                   "message": str(error)}
@@ -114,11 +116,20 @@ def associate(report, log, config, workload):
 
 def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
             interleaved=True, cooldown_celsius=None, cooldown_seconds=30, max_retries=0,
-            timeout=30):
-    """Collect raw evidence for one size and workload across independently loaded builds."""
+            timeout=30, targets=None):
+    """Collect one workload across builds or isolated selections of one dispatch build."""
     paths = [Path(module).resolve() for module in modules]
-    if len(paths) < 2 or len(set(paths)) != len(paths):
-        raise ValueError("Supply at least two distinct module paths")
+    if targets is None:
+        if len(paths) < 2 or len(set(paths)) != len(paths):
+            raise ValueError("Supply at least two distinct module paths")
+        jobs = [(path, None) for path in paths]
+    else:
+        if (len(paths) != 1 or workload != "scan" or "scalar" not in targets
+                or len(targets) < 2 or len(set(targets)) != len(targets)):
+            raise ValueError("Explicit scans require one module, scalar and distinct SIMD targets")
+        jobs = [(paths[0], target) for target in targets]
+        for target in targets:
+            scan_request(target)
     if workload not in WORKLOADS or type(size) is not int or not 1 <= size <= MAX_SIZE:
         raise ValueError("Invalid workload or size")
     if type(passes) is not int or not 1 <= passes <= MAX_PASSES:
@@ -133,23 +144,39 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
     adapters = []
     log = deque()
     with ExitStack() as stack:
-        for path in paths:
-            evidence = build_evidence(path.parent)
+        shared = build_evidence(paths[0].parent) if targets is not None else None
+        for path, target in jobs:
+            evidence = shared if shared is not None else build_evidence(path.parent)
             profile = evidence["profile"]
             if not profile.get("effective") or not profile.get("compiler"):
                 raise ValueError(f"Missing build identity for {path}")
-            variant = str(path)
+            if target and (profile["effective"] != "runtime-dispatch" or profile.get("backend") != "highway"):
+                raise ValueError("Explicit scans require a Highway runtime-dispatch build")
+            variant = target or str(path)
             worker = stack.enter_context(Worker(path, timeout=timeout))
             worker.prepare(size)
-            selected = worker.select()
+            selection = {}
+            if target:
+                if worker.info.get("scan_provenance") is not True:
+                    raise ValueError("Rebuild the benchmark module with scan execution provenance")
+                available = worker.info["targets"]
+                if target not in available:
+                    raise ValueError(f"Unavailable scan candidate: {target}")
+                requested = scan_request(target)
+                selected = worker.select(target)
+                if selected != requested:
+                    raise ValueError(f"Requested {requested}, observed {selected}")
+                selection = {"module": str(path), "requested": requested, "available_targets": available}
+            else:
+                selected = worker.select()
             variants[variant] = {
-                **evidence, "native_identity": worker.info.get("native_identity"),
+                **evidence, **selection, "native_identity": worker.info.get("native_identity"),
                 "pid": worker.info["pid"], "scan_selection": selected,
                 "backend": selected["backend"] if workload in SCANNING else "compiler",
                 "isa": selected["isa"] if workload in SCANNING else "compiler-baseline",
                 "worker_placement": None,
             }
-            invocation = Invocation(worker, variant, workload, passes, config, log)
+            invocation = Invocation(worker, variant, workload, passes, config, log, target)
             adapters.append(adapter_type(workload, variant, "item", config,
                                          invocation.action, invocation.check))
         report = compare_workloads(tuple(adapters), repetitions=repetitions,
@@ -180,6 +207,8 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("modules", nargs="+", type=Path)
+    parser.add_argument("--targets", choices=tuple(SCAN_TARGETS), nargs="+",
+                        help="one runtime-dispatch module: scalar plus guarded SIMD scan candidates")
     parser.add_argument("--workload", choices=WORKLOADS, required=True)
     parser.add_argument("--size", type=int, required=True)
     parser.add_argument("--passes", type=int, default=8)

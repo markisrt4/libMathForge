@@ -56,6 +56,8 @@ class Session:
             require(args.keys() == {"module"} and isinstance(path, str) and path, "invalid module")
             self.module = load_module(Path(path))
             result = {"native_identity": native_identity(self.module), "pid": os.getpid(),
+                      "scan_provenance": all(hasattr(self.module, name)
+                                             for name in ("mf_last_backend", "mf_last_isa")),
                       "targets": self.module.mf_targets().decode().split(), "workloads": WORKLOADS}
             # Leave space for the response envelope even on very large topologies.
             if len(json.dumps(result)) + 128 > LIMIT:

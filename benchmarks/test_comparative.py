@@ -82,6 +82,58 @@ class ComparativeTest(unittest.TestCase):
     def compare(self, **kwargs):
         return subject.compare(self.modules, "scan", size=7, passes=3, warmups=1, **kwargs)
 
+    def explicit(self, *, available=True, fallback=False):
+        original = self.factory.side_effect
+        path = Path("runtime-dispatch/bench.so")
+        targets = ["scalar", "AVX2"]
+
+        def module(path, **kwargs):
+            client = original(path, **kwargs)
+            target = targets[len(self.workers) - 1]
+            client.info["scan_provenance"] = True
+            client.info["targets"] = targets if available else ["scalar"]
+            actual = subject.scan_request("scalar" if fallback else target)
+            client.select.return_value = actual
+            client.batch.side_effect = [{**sample, "actual": actual} for sample in client.batch.side_effect]
+            return client
+
+        self.factory.side_effect = module
+        return subject.compare([path], "scan", targets=targets, size=7, passes=3,
+                               warmups=1, repetitions=2)
+
+    def test_explicit_interleaved_workers(self):
+        report = self.explicit()
+        summary = subject.summarize(json.loads(json.dumps(report)))
+        self.assertEqual(summary["portable_baseline"], "scalar")
+        self.assertEqual([a["worker"]["variant"] for a in report["attempts"]],
+                         ["scalar", "AVX2", "AVX2", "scalar"])
+        self.assertEqual(len(set(self.closed)), 1)
+        self.assertEqual(len(self.closed), 2)
+        for client, target in zip(self.workers, ("scalar", "AVX2"), strict=True):
+            client.select.assert_called_once_with(target)
+            client.batch.assert_called_with("scan", 3, scan_target=target)
+            row = summary["variants"][target]
+            self.assertEqual(row["requested"]["isa"], row["isa"])
+            self.assertFalse(row["identity_eligible"])
+
+    def test_unavailable_explicit_target(self):
+        with self.assertRaisesRegex(ValueError, "Unavailable"):
+            self.explicit(available=False)
+        self.assertEqual(len(self.closed), 2)
+        self.sampler.assert_not_called()
+
+    def test_explicit_selection_fallback(self):
+        with self.assertRaisesRegex(ValueError, "observed"):
+            self.explicit(fallback=True)
+        self.sampler.assert_not_called()
+
+    def test_invalid_explicit_requests(self):
+        for workload, targets in (("summary", ["scalar", "AVX2"]), ("scan", ["AVX2"]),
+                                  ("scan", ["scalar", "scalar"]), ("scan", ["scalar", "SVE2"])):
+            with self.subTest(targets=targets), self.assertRaises(ValueError):
+                subject.compare(self.modules[:1], workload, targets=targets, size=7)
+        self.factory.assert_not_called()
+
     def test_interleave_and_warmups(self):
         report = self.compare(repetitions=2)
         json.dumps(report, allow_nan=False)
