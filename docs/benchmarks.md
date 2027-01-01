@@ -46,6 +46,9 @@ lines for the module and measured sources, including build paths. Keep
 each module with its own profile and compile_commands.json. Cross-build
 with the target packages and transfer those three files together.
 
+See [precision research](precision.md) for isolated FP32 and FP64 comparisons,
+accuracy references, working sets and compiler evidence.
+
 ## Work and parity
 
 Except for the fixed ECEF table, each pass processes N items derived from a seeded shuffle of 1 through N, with N in
