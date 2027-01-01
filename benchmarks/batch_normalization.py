@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import math
 import sys
 from array import array
 from pathlib import Path
@@ -104,3 +105,82 @@ class Batch:
         else:
             self.call(passes)
         return True
+
+
+class Qualification:
+    """Reconstruct the shared oracle once per group, both live and offline."""
+
+    def __init__(self, name, domain, size, config):
+        self.inputs = fixture(name, domain, size, config)
+        self.width = SHAPES[name][0]
+        self.allocation = config["allocation"]
+        self.expected = references(name, self.inputs, external=True)
+
+    def score(self, method, info):
+        prototype = semantics(method, self.allocation)
+        if (any(info[k] != v for k, v in prototype.items())
+                or info["input_dtype"] != DTYPES[self.inputs.typecode]
+                or info["input_bytes"] != len(self.inputs)*self.inputs.itemsize
+                or info["byteorder"] not in ("little", "big")):
+            raise ValueError("Mismatched batch semantics")
+        source = self.inputs
+        if info["byteorder"] != sys.byteorder:
+            source = source[:]
+            source.byteswap()
+        if digest(source) != info["fixture_sha256"]:
+            raise ValueError("Different normalization inputs")
+        if info["status"] != "returned" or info["rejected_rows"] != 0:
+            raise ValueError("Missing batch results")
+        fmt = {"float32": "f", "float64": "d"}[info["output_dtype"]]
+        if method != "scipy_rotation" and fmt != self.inputs.typecode:
+            raise ValueError("Unexpected output precision")
+        output = array(fmt)
+        output.frombytes(base64.b64decode(info["observed"], validate=True))
+        if info["byteorder"] != sys.byteorder:
+            output.byteswap()
+        if len(output) != len(self.inputs) or info["output_bytes"] != len(output)*output.itemsize:
+            raise ValueError("Invalid output buffer")
+        metrics = distribution(self.inputs, output, self.expected, self.width)
+        # Normalized components have unit scale. Also flag zeros lost below this screen.
+        limit = 32 * (2.0**-23 if fmt == "f" else 2.0**-52)
+        metrics["invalid_components"] = sum(
+            not math.isfinite(x) or abs(x-float(ref)) > limit
+            for x, ref in zip(output, self.expected, strict=True))
+        metrics["eligible"] = not (metrics["invalid_components"] or metrics["unexpected_zero"])
+        return metrics
+
+
+def validate(report):
+    variants = report["variants"]
+    skipped = report["skipped"]
+    config = report["batch_config"]
+    if (set(variants) | set(skipped) != set(METHODS) or set(variants) & set(skipped)
+            or not set(skipped) <= {"scipy_blas", "scipy_rotation"}):
+        raise ValueError("Invalid batch adapter set")
+    baseline = variants["robust"]
+    fingerprint = baseline["batch"]["module_sha256"]
+    if (len(fingerprint) != 64 or len(bytes.fromhex(fingerprint)) != 32
+            or not baseline["commands"]["precision.cpp"] or not baseline["module"]):
+        raise ValueError("Missing module evidence")
+    group = Qualification(report["workload"], report["input_range"], report["size"], config)
+    if "scipy_rotation" in variants and (group.width != 4 or group.allocation != "inclusive"):
+        raise ValueError("Unsupported Rotation comparison")
+    for key, info in skipped.items():
+        rejected = info["status"] == "rejected"
+        if (info["status"] not in ("unsupported", "rejected") or not info["reason"]
+                or (rejected and key != "scipy_rotation")
+                or info["rejected_rows"] != (report["size"] if rejected else 0)
+                or info["module_sha256"] != fingerprint
+                or info["fixture_sha256"] != baseline["batch"]["fixture_sha256"]):
+            raise ValueError("Invalid skipped adapter")
+    pids = set()
+    for key, variant in variants.items():
+        info = variant["batch"]
+        runtime = info["runtime"]
+        if (variant["pid"] in pids or info["module_sha256"] != fingerprint
+                or any(variant[k] != baseline[k] for k in ("profile", "commands", "module"))
+                or not runtime["versions"]["numpy"] or "threadpools" not in runtime
+                or "environment" not in runtime or "native" not in runtime
+                or info["metrics"] != group.score(key, info)):
+            raise ValueError(f"Inconsistent batch evidence for {key}")
+        pids.add(variant["pid"])

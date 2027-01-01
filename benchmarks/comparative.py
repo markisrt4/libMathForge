@@ -9,12 +9,14 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 if __package__:
+    from . import batch_normalization as batches
     from .precision import EXPONENTS, NORMS, RANGES, SHAPES, variants as precision_variants
     from .deployment import python_identity
     from .reporting import PLATFORM_VERSION, concise, summarize, trial_counts
     from .run import MAX_PASSES, MAX_SIZE, SCAN_TARGETS, WORKLOADS, build_evidence, execution_labels, scan_request
     from .worker_client import RequestError, Worker, WorkerError
 else:
+    import batch_normalization as batches
     from precision import EXPONENTS, NORMS, RANGES, SHAPES, variants as precision_variants
     from deployment import python_identity
     from reporting import PLATFORM_VERSION, concise, summarize, trial_counts
@@ -118,13 +120,24 @@ def associate(report, log, config, workload):
 
 def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
             interleaved=True, cooldown_celsius=None, cooldown_seconds=30, max_retries=0,
-            timeout=30, targets=None, domain=None):
+            timeout=30, targets=None, domain=None, batch_format=None, allocation=None, seed=None):
     """Collect one workload across builds or isolated selections of one dispatch build."""
     paths = [Path(module).resolve() for module in modules]
     research = workload in SHAPES
     if domain is not None and not research:
         raise ValueError("Input ranges apply only to precision workloads")
-    if research:
+    batch_config = None
+    skipped = {}
+    if batch_format is None and (allocation is not None or seed is not None):
+        raise ValueError("Batch options require --batch-format")
+    if batch_format is not None:
+        if len(paths) != 1 or targets is not None or workload not in batches.NORMALIZATIONS:
+            raise ValueError("Batch normalization requires one module and a normalization workload")
+        domain = "ordinary" if domain is None else domain
+        batch_config = {"format": batch_format, "seed": 811 if seed is None else seed,
+                        "allocation": allocation or "inclusive"}
+        jobs = [(paths[0], None, method) for method in batches.METHODS]
+    elif research:
         domain = "ordinary" if domain is None else domain
         valid = domain in EXPONENTS or (workload in NORMS and domain in RANGES)
         if len(paths) != 1 or targets is not None or not valid:
@@ -147,6 +160,8 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
         raise ValueError("Invalid passes")
     if type(warmups) is not int or type(repetitions) is not int:
         raise ValueError("Expected integer warmups and repetitions")
+    if batch_config:
+        qualification = batches.Qualification(workload, domain, size, batch_config)
     installed, config_type, adapter_type, compare_workloads = platform_api()
     config = config_type(warmups=warmups, repetitions=1, units_per_run=size * passes,
                          categories=("process",))
@@ -175,7 +190,15 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
             variant = fmt or target or str(path)
             worker = stack.enter_context(Worker(path, timeout=timeout))
             selection = {}
-            if fmt:
+            if batch_config:
+                probe = worker.prepare_adapter(size, workload, domain, fmt, batch_config)
+                if probe["status"] != "returned":
+                    skipped[fmt] = probe
+                    continue
+                probe["metrics"] = qualification.score(fmt, probe)
+                selection = {"module": str(path), "batch": probe}
+                selected = None
+            elif fmt:
                 probe = worker.prepare_precision(size, workload, domain, fmt)
                 selection = {"module": str(path), "precision": probe}
                 selected = None
@@ -221,6 +244,8 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
 
     if research:
         evidence["input_range"] = domain
+    if batch_config:
+        evidence.update(batch_config=batch_config, skipped=skipped)
     evidence["trial_counts"] = trial_counts(evidence)
     evidence["summary"] = None
     if evidence["complete"]:
@@ -237,7 +262,10 @@ def main():
     parser.add_argument("--targets", choices=tuple(SCAN_TARGETS), nargs="+",
                         help="one runtime-dispatch module: scalar plus guarded SIMD scan candidates")
     parser.add_argument("--workload", choices=(*WORKLOADS, *SHAPES), required=True)
-    parser.add_argument("--input-range", dest="domain", choices=(*EXPONENTS, *RANGES))
+    parser.add_argument("--input-range", dest="domain", choices=tuple(dict.fromkeys((*EXPONENTS, *RANGES, *batches.DOMAINS))))
+    parser.add_argument("--batch-format", choices=("fp32", "fp64"))
+    parser.add_argument("--allocation", choices=("inclusive", "preallocated"))
+    parser.add_argument("--seed", type=int)
     parser.add_argument("--size", type=int, required=True)
     parser.add_argument("--passes", type=int, default=8)
     parser.add_argument("--warmups", type=int, default=3)

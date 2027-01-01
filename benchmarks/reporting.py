@@ -5,12 +5,14 @@ from pathlib import Path
 from statistics import median
 
 if __package__:
+    from . import batch_normalization as batches
     from .precision import NORMS, RANGES, routing, variants as precision_variants
     from .precision import EXPONENTS, FORMATS, PERIOD, SHAPES, consistent, errors, exponent, fixture, oracle
     from .deployment import reconcile_group
     from .run import MAX_PASSES, MAX_SIZE, WORKLOADS, execution_labels, scan_request
     from .worker_client import valid_batch
 else:
+    import batch_normalization as batches
     from precision import NORMS, RANGES, routing, variants as precision_variants
     from precision import EXPONENTS, FORMATS, PERIOD, SHAPES, consistent, errors, exponent, fixture, oracle
     from deployment import reconcile_group
@@ -45,10 +47,11 @@ def positive(value):
     return value
 
 
-def batch(timing, items, request=None):
+def batch(timing, items, request=None, clock="native_elapsed_ns"):
     if request is not None:
         require(timing["actual"] == request, "Unexpected scan execution")
-    native = timing["native_elapsed_ns"]
+    require(not ("api_elapsed_ns" in timing and "native_elapsed_ns" in timing), "Ambiguous timing")
+    native = timing[clock]
     trip = timing["round_trip_elapsed_ns"]
     overhead = timing["overhead_ns"]
     require(valid_batch(native, trip, timing["processed_items"], items)
@@ -186,11 +189,15 @@ def trial(row, report):
     require(worker["variant"] == controller["variant"] and worker["parity"] is controller["parity"]
             and count(worker["size"], 1) == report["size"] and count(worker["passes"], 1) == report["passes"],
             "Mismatched worker attempt")
-    request = report["variants"][controller["variant"]].get("requested")
+    candidate = report["variants"][controller["variant"]]
+    request = candidate.get("requested")
+    clock = "native_elapsed_ns"
+    if "batch_config" in report and candidate["batch"]["timer"] == "api":
+        clock = "api_elapsed_ns"
     for warmup in worker["warmups"]:
-        batch(warmup, config["units_per_run"], request)
+        batch(warmup, config["units_per_run"], request, clock)
     timing = worker["measured"]
-    sample = batch(timing, config["units_per_run"], request) if timing is not None else None
+    sample = batch(timing, config["units_per_run"], request, clock) if timing is not None else None
     if measurement is not None:
         require(sample is not None and len(worker["warmups"]) == config["warmups"]
                 and worker["parity"] is True and worker["failure"] is None, "Invalid measured attempt")
@@ -239,7 +246,10 @@ def _summarize(report):
     variants = report["variants"]
     research = workload in SHAPES
     replay = {}
-    baseline = precision_baseline(report, replay) if research else identity(variants, workload)
+    if "batch_config" in report:
+        batches.validate(report)
+    else:
+        baseline = precision_baseline(report, replay) if research else identity(variants, workload)
     samples = {name: [] for name in variants}
     counts = trial_counts(report)
     affinities = set()
@@ -254,6 +264,8 @@ def _summarize(report):
     require(len(affinities) == 1 and len(report["attempts"]) == len(variants) * repetitions + retries
             and all(len(rows) == repetitions for rows in samples.values()),
             "Inconsistent affinity, accepted trial count or retry count")
+    if "batch_config" in report:
+        return batch_summary(report, samples, counts)
     reference = median(sample[0] for sample in samples[baseline])
     summary = {}
     associations = ([{} for _ in variants] if research else
@@ -285,6 +297,36 @@ def _summarize(report):
     return {("precision_baseline" if research else "portable_baseline"): baseline, "variants": summary}
 
 
+def batch_summary(report, samples, counts):
+    rates = {key: median(row[0] for row in rows) for key, rows in samples.items()}
+    variants = report["variants"]
+    summary = {}
+    for key, rows in samples.items():
+        info = variants[key]["batch"]
+        metrics = info["metrics"]
+        latency = [report["size"] * 1e9 / rate for rate, _, _ in rows]
+        center = median(latency)
+        result = {**counts[key], **{k: info[k] for k in (
+            "timer", "allocation", "python_row_loop", "input_dtype", "output_dtype",
+            "input_bytes", "output_bytes", "rejected_rows")},
+            **{k: metrics[k] for k in ("eligible", "invalid_components", "nonfinite",
+                                       "unexpected_zero", "max_ulp", "correctly_rounded_fraction")},
+            "median_items_per_second": rates[key],
+            "mad_items_per_second": median(abs(rate-rates[key]) for rate, _, _ in rows),
+            "median_latency_ns": center, "mad_latency_ns": median(abs(t-center) for t in latency),
+            "median_round_trip_ns": median(report["processed_items_per_batch"]*1e9/t for _, t, _ in rows),
+            "median_overhead_ns": median(t for _, _, t in rows)}
+        for base in batches.BASES:
+            label = base if info["timer"] == "api" else base+"_kernel"
+            valid = result["eligible"] and variants[label]["batch"]["metrics"]["eligible"]
+            result["speedup_vs_"+base] = rates[key]/rates[label] if valid else None
+        summary[key] = result
+    skipped = {key: {k: info[k] for k in ("status", "reason", "rejected_rows")}
+               for key, info in report["skipped"].items()}
+    return {"batch_config": report["batch_config"], "input_range": report["input_range"],
+            "skipped": skipped, "variants": summary}
+
+
 def summarize(report):
     """Return qualified statistics or raise without dropping any trial."""
     try:
@@ -300,6 +342,8 @@ def concise(report, summary):
         result["trial_counts"] = report["trial_counts"]
         result["error"] = report.get("qualification_error", "Incomplete comparison")
         return result
+    if "batch_config" in report:
+        return {**result, **summary}
     fields = ("requested", "backend", "isa", "accepted", "rejected", "median_native_items_per_second",
               "native_speedup", "identity_status", "identity_eligible")
     baseline = "precision_baseline" if report["workload"] in SHAPES else "portable_baseline"
