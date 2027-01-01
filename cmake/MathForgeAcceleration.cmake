@@ -95,6 +95,7 @@ function(mathforge_configure_acceleration)
     if(MATHFORGE_HIGHWAY STREQUAL "ON" AND NOT backend STREQUAL "highway")
         message(FATAL_ERROR "Highway requires an SDK dispatch profile and installed hwy::hwy")
     endif()
+    set(scan_target "${CMAKE_SYSTEM_NAME}/${CMAKE_SYSTEM_PROCESSOR}")
     if(NOT provider STREQUAL "standalone")
         set(scan_build
             MATHFORGE_SCAN_COMPILER="${CMAKE_CXX_COMPILER_ID}"
@@ -102,7 +103,10 @@ function(mathforge_configure_acceleration)
             MATHFORGE_SCAN_PROFILE="${effective}"
             MATHFORGE_SCAN_HIGHWAY_VERSION="${highway_version}")
         if(backend STREQUAL "highway")
-            target_compile_definitions(mathforge_statistics PRIVATE ${scan_build})
+            target_compile_definitions(mathforge_statistics PRIVATE ${scan_build}
+                MATHFORGE_SCAN_TARGET="${scan_target}"
+                MATHFORGE_SCAN_CONFIGURATION="$<CONFIG>"
+                MATHFORGE_SCAN_PROVIDER="${provider}")
         endif()
         set(MathForge_BENCH_IDENTITY "${scan_build}" PARENT_SCOPE)
     endif()
@@ -115,7 +119,7 @@ provider=${provider}
 configuration=$<CONFIG>
 compiler=${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}
 compiler_target=${CMAKE_CXX_COMPILER_TARGET}
-target=${CMAKE_SYSTEM_NAME}/${CMAKE_SYSTEM_PROCESSOR}
+target=${scan_target}
 host=${CMAKE_HOST_SYSTEM_NAME}/${CMAKE_HOST_SYSTEM_PROCESSOR}
 cross=${CMAKE_CROSSCOMPILING}
 additional_remarks=${remarks}

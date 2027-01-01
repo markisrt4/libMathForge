@@ -2,6 +2,7 @@
 
 #ifdef MATHFORGE_USE_HIGHWAY
 #include "scan_identity.hpp"
+#include "scan_policy_table.hpp"
 #include "scan_preference_cache.hpp"
 #include "scan_selector.hpp"
 #include <forge_platform/cpu.hpp>
@@ -112,8 +113,8 @@ ScanResult scan_finite_preferred(std::span<const double> samples, ScanPreference
 }
 
 ScanExecution scan_finite_automatic_report(std::span<const double> samples) {
-    // No historical measurements authorize production SIMD preferences yet.
-    static constexpr std::span<const ScanPolicyRecord> records{};
+    static constexpr auto records = production_scan_policy(
+        MATHFORGE_SCAN_TARGET, MATHFORGE_SCAN_CONFIGURATION, MATHFORGE_SCAN_PROVIDER);
     thread_local ScanPreferenceCache cache(scan_identity().view(), records);
     return scan_finite_report(samples, cache.preference(samples.size()));
 }
