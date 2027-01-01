@@ -228,3 +228,76 @@ the largest invocation peak. These are high-water marks for individual
 processes, not simultaneous process-tree totals. Ninja runs one job at a
 time. Linker-internal threading and diagnostic I/O can affect costs.
 Treat these as secondary measurements to runtime throughput.
+
+## MF-O05e.1 algorithm-specific inlining
+
+Study one function at a time in the existing forward ECEF workload. The
+three comparisons observe these call sites.
+
+| MATHFORGE_BENCH_ALGORITHM | Caller |
+| --- | --- |
+| geodetic_to_ecef | mathforge::bench::forward |
+| normalized_geodetic | mathforge::geodetic_to_ecef |
+| wrap_signed | mathforge::normalized_geodetic |
+
+Leaving the target empty preserves existing builds. Each experimental
+module force-includes the same private declaration header. Only the
+selected function receives the requested attribute. The other functions
+retain compiler-default inlining. The attribute applies to that function
+throughout the private module. Nothing is added to installed headers or
+library targets. Use an explicit MF-O05d LTO configuration because the
+three calls cross translation units. Disabled LTO can leave even forced
+calls out of line. Forced mode requires Clang. GCC supports the default
+and noinline controls.
+
+### Matched qualification
+
+Use the MF-O05d prerequisites and a fresh root. This example fixes O3,
+full LTO and default precision-helper inlining. Repeat in a fresh root
+with portable for O2 or with thin or disabled for another LTO choice.
+
+```bash
+set -euo pipefail
+export CXX=clang++
+root=$(mktemp -d)
+git rev-parse HEAD > "$root/revision"
+for target in geodetic_to_ecef normalized_geodetic wrap_signed; do
+    modules=()
+    for mode in default noinline forced; do
+        build="$root/$target-$mode"
+        cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$SDK" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DMATHFORGE_PLATFORM=ON -DMATHFORGE_HIGHWAY=OFF \
+            -DMATHFORGE_BUILD_BENCHMARKS=ON -DBUILD_TESTING=ON \
+            -DMATHFORGE_PROFILE=auto-vectorized -DMATHFORGE_BENCH_LTO=full \
+            -DMATHFORGE_BENCH_INLINE=default \
+            -DMATHFORGE_BENCH_ALGORITHM="$target" \
+            -DMATHFORGE_BENCH_ALGORITHM_INLINE="$mode"
+        python3 benchmarks/study_cost.py build "$build"
+        ctest --test-dir "$build" -R '^mathforge_benchmark_(comparison|parity)$' \
+            --output-on-failure --no-tests=error
+        modules+=("$build/mathforge_bench.so")
+    done
+    python3 benchmarks/comparative.py --compiler-study "${modules[@]}" \
+        --workload geodetic_to_ecef --size 4096 --passes 8 --warmups 3 \
+        --repetitions 7 --max-retries 2 --output "$root/$target.json" --summary-only
+    python3 benchmarks/compare.py "$root/$target.json" --summary-only
+done
+```
+
+Inspect `algorithm_inlining` beside throughput, dispersion and module size.
+A successful matching inline remark gives `inlined`. A matching direct call
+or tail branch in the linked disassembly gives `call`. Both signals give
+`mixed`. Neither gives `unknown`. Missing symbols, missed remarks and
+compiler flags alone cannot establish an inline decision. The default
+has no requested transformation. Its `request_verified` is null, as is
+any inconclusive request without observations. Mixed evidence does not
+verify a uniform transformation. `changed_from_default` compares only
+unambiguous observations. An honored request can reproduce the default.
+
+Keep the MF-O05d artifacts. The report retains matching remarks and call
+instructions under `study.edges` for offline classification. These static
+observations cannot prove execution frequency. Indirect calls, transformed
+or eliminated callers, unsupported diagnostic formats and stripped symbols
+can prevent attribution. Treat timing differences as diagnostic when
+verification or a change from default is absent.

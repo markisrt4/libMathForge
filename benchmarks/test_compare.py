@@ -2,6 +2,7 @@
 
 import copy
 import json
+import algorithm_evidence
 import compiler_study
 import precision
 import unittest
@@ -180,6 +181,81 @@ class SchemaTwoTest(unittest.TestCase):
                 "remarks": remarks, "link": {"argv": link, "module_sha256": meta["module_sha256"],
                     "elapsed_ns": 10, "peak_rss_kib": 32, "linker_version": "LLD 14"}}
         return json.loads(json.dumps(report))
+
+    def test_algorithm_edge_observations(self):
+        for target, caller in algorithm_evidence.CALLERS.items():
+            caller = ("mathforge::bench::" if caller == "forward" else "mathforge::") + caller + "()"
+            callee = "mathforge::"+target+"()"
+            assembly = (f"0001 <{caller}>:\n  12: e8 00 callq 0x42 <{callee}@plt>\n"
+                        f"0002 <unrelated()>:\n  20: bl 42 <{callee}>\n")
+            missed = f"remark: {callee} not inlined into {caller}"
+            edges = algorithm_evidence.collect(target, [missed], assembly, None, {})
+            meta = {"algorithm": target, "algorithm_inline": "noinline", "edges": edges}
+            result = algorithm_evidence.assessment(meta)
+            self.assertTrue(result["request_verified"])
+            self.assertEqual(result["direct_calls"], 1)
+            meta["algorithm_inline"] = "forced"
+            self.assertFalse(algorithm_evidence.assessment(meta)["request_verified"])
+            edges["inlined"].append(f"remark: {callee} inlined into {caller}")
+            self.assertEqual(algorithm_evidence.assessment(meta)["observed"], "mixed")
+            edges["calls"].clear()
+            self.assertTrue(algorithm_evidence.assessment(meta)["request_verified"])
+            edges["inlined"].clear()
+            self.assertIsNone(algorithm_evidence.assessment(meta)["request_verified"])
+
+    def test_link_time_edge(self):
+        record = ("--- !Passed\nPass: inline\nName: Inlined\n"
+                  "Function: _ZN9mathforge19normalized_geodeticENS_13GeodeticPointE\n"
+                  "Args:\n  - Callee: _ZN9mathforge11wrap_signedEd\n...\n")
+        self.assertTrue(algorithm_evidence.inline_remark(record, "wrap_signed"))
+        self.assertFalse(algorithm_evidence.inline_remark(record.replace("!Passed", "!Missed"), "wrap_signed"))
+        self.assertFalse(algorithm_evidence.inline_remark(record.replace("normalized_geodetic", "other"),
+                                                          "wrap_signed"))
+
+    def test_algorithm_study_replay(self):
+        report = self.lto_report()
+        report["workload"] = "geodetic_to_ecef"
+        old = report.pop("variants")
+        report["variants"] = {}
+        labels = {}
+        for index, (key, control) in enumerate(zip(old, ("default", "forced"), strict=True)):
+            row = copy.deepcopy(old["O2-default-thin"])
+            meta = row["study"]
+            edges = {"inlined": [], "calls": []}
+            if index:
+                edges["inlined"].append("remark: mathforge::wrap_signed(double) inlined into "
+                                        "mathforge::normalized_geodetic(mathforge::GeodeticPoint)")
+            else:
+                edges["calls"].append(["mathforge::normalized_geodetic(mathforge::GeodeticPoint)",
+                                       "  10: bl 0x123 <mathforge::wrap_signed(double)>"])
+            meta.update(algorithm="wrap_signed", algorithm_inline=control, edges=edges)
+            for unit, command in meta["cost"]["compile"].items():
+                if unit != "precision.cpp":
+                    command["argv"].extend(["-DMF_ALGORITHM_TARGET_wrap_signed=1",
+                                            "-DMF_ALGORITHM_"+control.upper()+"=1",
+                                            "-include", "algorithm_inline.hpp", "-Rpass=inline"])
+                    row["commands"][unit] = " ".join(command["argv"])
+            label = labels[key] = compiler_study.label(meta)
+            row.update(pid=index+1, module=label+".so")
+            report["variants"][label] = row
+        for attempt in report["attempts"]:
+            controller = attempt["controller"]
+            label = labels[controller["variant"]]
+            controller.update(variant=label, workload=report["workload"])
+            controller["measurement"]["name"] = attempt["worker"]["variant"] = label
+        summary = summarize(json.loads(json.dumps(report)))
+        forced = labels["O2-default-thin"]
+        result = summary["variants"][forced]["algorithm_inlining"]
+        self.assertTrue(result["request_verified"])
+        self.assertTrue(result["changed_from_default"])
+        candidate = report["variants"][forced]
+        candidate["study"]["edges"]["inlined"][0] = "remark: unrelated inlined into caller"
+        with self.assertRaisesRegex(ValueError, "Unrelated inline"):
+            summarize(report)
+        candidate["study"]["edges"]["inlined"].clear()
+        candidate["study"]["level"] = "O3"
+        with self.assertRaisesRegex(ValueError, "Change only"):
+            summarize(report)
 
     def test_distribution_linker_banners(self):
         debian = "Debian LLD 19.1.7 (compatible with GNU linkers)"
