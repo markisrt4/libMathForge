@@ -1,0 +1,136 @@
+"""Research-only adapters. Imported only for an explicit external campaign."""
+
+import io
+import os
+from array import array
+from contextlib import redirect_stdout
+from importlib import metadata
+
+import numpy as np
+
+from precision import environment
+
+try:
+    from scipy.linalg import blas
+except (ImportError, OSError) as exc:
+    blas = None
+    BLAS_ERROR = str(exc)
+
+try:
+    from scipy.spatial.transform import Rotation
+except (ImportError, OSError) as exc:
+    Rotation = None
+    ROTATION_ERROR = str(exc)
+
+
+def runtime(module):
+    versions = {}
+    for package in ("numpy", "scipy", "mpmath", "threadpoolctl", "forge-platform"):
+        try:
+            versions[package] = metadata.version(package)
+        except metadata.PackageNotFoundError:
+            versions[package] = None
+    try:
+        from threadpoolctl import threadpool_info
+        pools = threadpool_info()
+    except (ImportError, OSError) as exc:
+        pools = {"unavailable": str(exc)}
+    stream = io.StringIO()
+    if hasattr(np, "show_runtime"):
+        with redirect_stdout(stream):
+            np.show_runtime()
+    controls = ("OMP_NUM_THREADS", "OMP_DYNAMIC", "OPENBLAS_NUM_THREADS", "GOTO_NUM_THREADS",
+                "MKL_NUM_THREADS", "MKL_DYNAMIC", "BLIS_NUM_THREADS", "VECLIB_MAXIMUM_THREADS",
+                "NPY_DISABLE_CPU_FEATURES")
+    return {"versions": versions, "threadpools": pools, "numpy_runtime": stream.getvalue() or None,
+            "environment": {key: os.getenv(key) for key in controls}, "native": environment(module)}
+
+
+def rotation_rows(x, info):
+    # SciPy can reject one quaternion and abort an entire stacked conversion.
+    # Preserve the original indices of all returned and rejected rows.
+    accepted, rejected = [], []
+    state_dtype = None
+    for i, row in enumerate(x):
+        try:
+            rotation = Rotation.from_quat(row, scalar_first=True)
+            output = rotation.as_quat(canonical=False, scalar_first=True)
+        except (ValueError, FloatingPointError) as exc:
+            rejected.append({"row": i, "reason": str(exc)})
+            continue
+        if not accepted:
+            # The serialized quaternion state is observable on some SciPy versions.
+            state = getattr(rotation, "__getstate__", lambda: None)()
+            if isinstance(state, tuple) and state and isinstance(state[0], np.ndarray):
+                state_dtype = str(state[0].dtype)
+        accepted.append(output)
+    info.update(order="WXYZ", internal_storage_dtype=state_dtype, internal_arithmetic_dtype=None,
+                rejected=rejected)
+    return np.stack(accepted) if accepted else None
+
+
+def evaluate(method, x, info):
+    if method == "scipy_rotation":
+        if x.shape[1] != 4:
+            raise NotImplementedError("Rotation requires four components")
+        if Rotation is None:
+            raise NotImplementedError(ROTATION_ERROR)
+        return rotation_rows(x, info)
+    if method == "scipy_blas":
+        routine = "snrm2" if x.dtype == np.float32 else "dnrm2"
+        info["routine"] = routine
+        if blas is None or not hasattr(blas, routine):
+            raise NotImplementedError(BLAS_ERROR if blas is None else routine)
+        norm = getattr(blas, routine)
+        # f2py boxes the BLAS real return. Restore its declared width for division.
+        lengths = np.array([norm(row) for row in x], dtype=x.dtype)[:, None]
+    else:
+        if method == "numpy_scaled":
+            scale = np.max(np.abs(x), axis=1, keepdims=True)
+            x = x / scale
+            info.update(scale_dtype=str(scale.dtype), coordinates_dtype=str(x.dtype))
+        lengths = np.linalg.norm(x, axis=1, keepdims=True)
+    info["norm_dtype"] = str(lengths.dtype)
+    return x / lengths
+
+
+def compare(inputs, expected, width, distribution, row_bits):
+    x = np.frombuffer(inputs, dtype=inputs.typecode).reshape(-1, width)
+    x.flags.writeable = False
+    results = {}
+    for method in ("numpy_norm", "numpy_scaled", "scipy_blas", "scipy_rotation"):
+        info = {"input_dtype": str(x.dtype), "output_dtype": None, "rows": len(x)}
+        results[method] = info
+        try:
+            # Preserve IEEE results, including NaNs and infinities, for the shared scorer.
+            with np.errstate(all="ignore"):
+                output = evaluate(method, x, info)
+        except (NotImplementedError, TypeError) as exc:
+            info.update(status="unsupported", reason=str(exc))
+            continue
+        rejected = {case["row"] for case in info.get("rejected", ())}
+        info["returned_rows"] = len(x) - len(rejected)
+        if rejected:
+            first = info["rejected"][0]
+            first["input_bits"] = row_bits(inputs, first["row"]*width, width)
+        if output is None:
+            info["status"] = "rejected"
+            continue
+        info["output_dtype"] = str(output.dtype)
+        if output.shape != (info["returned_rows"], width) or output.dtype.char not in ("f", "d"):
+            raise ValueError(f"Unexpected {method} output shape or dtype")
+        outputs = array(output.dtype.char)
+        outputs.frombytes(output.tobytes())
+        source, refs = inputs, expected
+        if rejected:
+            kept = [i for i in range(len(x)) if i not in rejected]
+            source = array(inputs.typecode)
+            source.frombytes(x[kept].tobytes())
+            refs = [expected[i*width+k] for i in kept for k in range(width)]
+        metrics = distribution(source, outputs, refs, width)
+        if rejected:
+            for case in (metrics["worst"], metrics["first_nonfinite"]):
+                if case:
+                    case["row"] = kept[case["row"]]
+        info.update(status="partial" if rejected else "complete", metrics=metrics)
+    return results

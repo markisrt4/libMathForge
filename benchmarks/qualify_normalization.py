@@ -54,16 +54,17 @@ def generate(seed, domain, fmt, width, samples):
     return values
 
 
-def references(name, inputs):
+def references(name, inputs, *, external=False):
     """Tile the periodic oracle so every independent row receives two evaluations."""
     width = SHAPES[name][0]
+    formats = FORMATS.values() if external else (inputs.typecode,)
     expected = []
     for start in range(0, len(inputs), PERIOD*width):
         tile = inputs[start:start+PERIOD*width]
         first, second = (oracle(name, tile, len(tile)//width, digits) for digits in (100, 180))
         for offset, (a, b) in enumerate(zip(first, second, strict=True)):
             if (abs(a-b) > abs(b)*Decimal("1e-90")
-                    or reference_rank(a, inputs.typecode) != reference_rank(b, inputs.typecode)):
+                    or any(reference_rank(a, fmt) != reference_rank(b, fmt) for fmt in formats)):
                 raise ValueError(f"Oracle disagreement at component {start+offset} of {name}")
         expected.extend(second)
     return expected
@@ -78,7 +79,7 @@ def row_bits(values, start, width):
 
 def distribution(inputs, outputs, expected, width):
     distances = []
-    metrics = errors(outputs, expected, inputs.typecode, distances=distances)
+    metrics = errors(outputs, expected, outputs.typecode, distances=distances)
     finite = sorted(d for d in distances if d is not None)
     metrics["ulp_percentiles"] = {
         f"p{p}": finite[(p*len(finite)+99)//100-1] if finite else None for p in (50, 90, 95, 99)}
@@ -97,9 +98,11 @@ def distribution(inputs, outputs, expected, width):
     return metrics
 
 
-def qualify(module, seed, samples):
+def qualify(module, seed, samples, *, external=False):
     if samples < 1:
         raise ValueError("Expected positive samples per domain")
+    if external:
+        import external_normalization as adapters
     invoke = precision_kernel(module)
     results = []
     for name in NORMALIZATIONS:
@@ -107,7 +110,7 @@ def qualify(module, seed, samples):
         for key, fmt in FORMATS.items():
             for domain in DOMAINS:
                 inputs = generate(seed, domain, fmt, width, samples)
-                expected = references(name, inputs)
+                expected = references(name, inputs, external=external)
                 methods = {}
                 for precision, method in variants(name).values():
                     if precision != key:
@@ -118,8 +121,13 @@ def qualify(module, seed, samples):
                         raise RuntimeError(f"Kernel rejected {name}/{key}/{method}")
                     methods[method] = distribution(inputs, outputs, expected, width)
                 results.append({"workload": name, "format": key, "domain": domain, "methods": methods})
-    return {"campaign": "normalization-v1", "seed": seed, "samples_per_domain": samples,
-            "python": sys.version, "results": results}
+                if external:
+                    results[-1]["external"] = adapters.compare(inputs, expected, width, distribution, row_bits)
+    report = {"campaign": "normalization-v1", "seed": seed, "samples_per_domain": samples,
+              "python": sys.version, "results": results}
+    if external:
+        report["external_runtime"] = adapters.runtime(module)
+    return report
 
 
 if __name__ == "__main__":
@@ -127,10 +135,14 @@ if __name__ == "__main__":
     parser.add_argument("module", type=Path)
     parser.add_argument("--seed", type=int, default=811)
     parser.add_argument("--samples", type=int, default=1024, help="rows per domain, width and format")
+    parser.add_argument("--external", action="store_true", help="include NumPy and optional SciPy adapters")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     if args.samples < 1:
         parser.error("--samples must be positive")
-    report = qualify(load_module(args.module), args.seed, args.samples)
+    try:
+        report = qualify(load_module(args.module), args.seed, args.samples, external=args.external)
+    except ImportError as exc:
+        parser.error(str(exc))
     report["module_sha256"] = hashlib.sha256(args.module.read_bytes()).hexdigest()
     args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
