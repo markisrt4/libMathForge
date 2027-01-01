@@ -46,6 +46,21 @@ def runtime(module):
             "environment": {key: os.getenv(key) for key in controls}, "native": environment(module)}
 
 
+def rotation_storage(rotation):
+    """Inspect exposed quaternion storage without inferring the arithmetic dtype."""
+    try:
+        state = getattr(rotation, "__getstate__", lambda: None)()
+    except (TypeError, NotImplementedError):
+        return None
+    if isinstance(state, tuple) and state:
+        state = state[0]
+    if isinstance(state, dict):
+        state = state.get("_quat", state.get("quat"))
+    if isinstance(state, np.ndarray) and state.shape in ((4,), (1, 4)):
+        return str(state.dtype)
+    return None
+
+
 def rotation_rows(x, info):
     # SciPy can reject one quaternion and abort an entire stacked conversion.
     # Preserve the original indices of all returned and rejected rows.
@@ -63,10 +78,9 @@ def rotation_rows(x, info):
             rejected.append({"row": i, "reason": str(exc)})
             continue
         if not accepted:
-            # The serialized quaternion state is observable on some SciPy versions.
-            state = getattr(rotation, "__getstate__", lambda: None)()
-            if isinstance(state, tuple) and state and isinstance(state[0], np.ndarray):
-                state_dtype = str(state[0].dtype)
+            state_dtype = rotation_storage(rotation)
+        elif output.dtype != accepted[0].dtype:
+            raise ValueError(f"Rotation output dtype changed at row {i}")
         accepted.append(output)
     info.update(order="WXYZ", internal_storage_dtype=state_dtype, internal_arithmetic_dtype=None,
                 rejected=rejected)
