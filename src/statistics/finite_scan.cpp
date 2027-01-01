@@ -113,8 +113,7 @@ ScanResult scan_finite_preferred(std::span<const double> samples, ScanPreference
 ScanExecution scan_finite_automatic_report(std::span<const double> samples) {
     // No historical measurements authorize production SIMD preferences yet.
     static constexpr std::span<const ScanPolicyRecord> records{};
-    static const ScanIdentity identity;
-    thread_local ScanPreferenceCache cache(identity.view(), records);
+    thread_local ScanPreferenceCache cache(scan_identity().view(), records);
     return scan_finite_report(samples, cache.preference(samples.size()));
 }
 

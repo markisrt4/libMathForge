@@ -1,5 +1,8 @@
 // Single-threaded, build-only ABI for the Forge Platform measurement driver.
 #include "scan_selector.hpp"
+#ifdef MATHFORGE_SCAN_COMPILER
+#include "scan_identity.hpp"
+#endif
 #include "mathforge/geodesy/mercator.hpp"
 #include "mathforge/statistics/covariance3.hpp"
 #include "mathforge/statistics/descriptive.hpp"
@@ -65,6 +68,24 @@ bool valid_summary(const DescriptiveSummary& result) {
            result.p95 == rank(95) && result.p99 == rank(99);
 }
 } // namespace
+
+// Borrowed, NUL-terminated strings from the production snapshot or build literals.
+extern "C" const char* mf_identity(const char* field) noexcept {
+#ifdef MATHFORGE_SCAN_COMPILER
+    const auto& identity = mathforge::detail::scan_identity();
+    const auto key = identity.view();
+    const std::string_view name(field);
+    if (name == "state") return identity.state();
+    if (name == "fingerprint") return key.deployment.data();
+    if (name == "compiler") return key.compiler.data();
+    if (name == "compiler_version") return key.compiler_version.data();
+    if (name == "profile") return key.profile.data();
+    if (name == "highway_version") return key.highway_version.data();
+#else
+    if (std::string_view(field) == "state") return "unavailable";
+#endif
+    return "";
+}
 
 extern "C" bool mf_prepare(std::size_t size) noexcept {
     if (size == 0 || size > 1048576) {

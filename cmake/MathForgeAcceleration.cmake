@@ -83,11 +83,7 @@ function(mathforge_configure_acceleration)
                 endif()
                 set(MathForge_NEEDS_HIGHWAY ON PARENT_SCOPE)
                 target_link_libraries(mathforge_statistics PRIVATE hwy::hwy ForgePlatform::CPU)
-                target_compile_definitions(mathforge_statistics PRIVATE MATHFORGE_USE_HIGHWAY=1
-                    MATHFORGE_SCAN_COMPILER="${CMAKE_CXX_COMPILER_ID}"
-                    MATHFORGE_SCAN_COMPILER_VERSION="${CMAKE_CXX_COMPILER_VERSION}"
-                    MATHFORGE_SCAN_PROFILE="${effective}"
-                    MATHFORGE_SCAN_HIGHWAY_VERSION="${highway_version}")
+                target_compile_definitions(mathforge_statistics PRIVATE MATHFORGE_USE_HIGHWAY=1)
                 # foreach_target.h re-includes this translation unit per target.
                 target_include_directories(mathforge_statistics PRIVATE
                     "${CMAKE_CURRENT_SOURCE_DIR}/src/statistics")
@@ -98,6 +94,17 @@ function(mathforge_configure_acceleration)
     endif()
     if(MATHFORGE_HIGHWAY STREQUAL "ON" AND NOT backend STREQUAL "highway")
         message(FATAL_ERROR "Highway requires an SDK dispatch profile and installed hwy::hwy")
+    endif()
+    if(NOT provider STREQUAL "standalone")
+        set(scan_build
+            MATHFORGE_SCAN_COMPILER="${CMAKE_CXX_COMPILER_ID}"
+            MATHFORGE_SCAN_COMPILER_VERSION="${CMAKE_CXX_COMPILER_VERSION}"
+            MATHFORGE_SCAN_PROFILE="${effective}"
+            MATHFORGE_SCAN_HIGHWAY_VERSION="${highway_version}")
+        if(backend STREQUAL "highway")
+            target_compile_definitions(mathforge_statistics PRIVATE ${scan_build})
+        endif()
+        set(MathForge_BENCH_IDENTITY "${scan_build}" PARENT_SCOPE)
     endif()
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mathforge-profile-$<CONFIG>.txt"
         CONTENT "mathforge=${PROJECT_VERSION}
