@@ -92,7 +92,8 @@ class Batch:
                 raise ValueError("Unexpected batch output")
             self.raw = result.tobytes()
             info.update(status="returned", output_dtype=str(result.dtype), output_bytes=result.nbytes,
-                        observed=base64.b64encode(self.raw).decode(), rejected_rows=0, details=details.copy())
+                        observed=base64.b64encode(self.raw).decode(), output_sha256=digest(self.raw),
+                        rejected_rows=0, details=details.copy())
         details = None
         info["runtime"] = adapters.runtime(module)
         binaries = {}
@@ -143,10 +144,19 @@ class Qualification:
         if info["status"] != "returned" or info["rejected_rows"] != 0:
             raise ValueError("Missing batch results")
         fmt = {"float32": "f", "float64": "d"}[info["output_dtype"]]
+        details = info["details"]
+        if method == "scipy_blas" and details["routine"] != ("snrm2" if fmt == "f" else "dnrm2"):
+            raise ValueError("Unexpected BLAS routine")
+        if method in ("numpy_norm", "numpy_scaled", "scipy_blas") and details["norm_dtype"] != DTYPES[fmt]:
+            raise ValueError("Unexpected norm dtype")
+        if method == "numpy_scaled" and any(details[k] != DTYPES[fmt] for k in ("scale_dtype", "coordinates_dtype")):
+            raise ValueError("Unexpected scaling dtype")
         if method != "scipy_rotation" and fmt != self.inputs.typecode:
             raise ValueError("Unexpected output precision")
         output = array(fmt)
         output.frombytes(base64.b64decode(info["observed"], validate=True))
+        if digest(output) != info["output_sha256"]:
+            raise ValueError("Changed batch output")
         if info["byteorder"] != sys.byteorder:
             output.byteswap()
         if len(output) != len(self.inputs) or info["output_bytes"] != len(output)*output.itemsize:
@@ -185,16 +195,18 @@ def validate(report):
                 or info["fixture_sha256"] != baseline["batch"]["fixture_sha256"]):
             raise ValueError("Invalid skipped adapter")
     pids = set()
+    common = baseline["batch"]["runtime"]
     for key, variant in variants.items():
         info = variant["batch"]
         runtime = info["runtime"]
-        if (runtime["versions"] != baseline["batch"]["runtime"]["versions"]
-                or runtime["module_sha256"] != baseline["batch"]["runtime"]["module_sha256"]
-                or runtime["environment"] != baseline["batch"]["runtime"]["environment"]
+        if (any(runtime[field] != common[field] for field in (
+                "versions", "module_sha256", "environment", "threadpools"))
                 or variant["pid"] in pids or info["module_sha256"] != fingerprint
                 or any(variant[k] != baseline[k] for k in ("profile", "commands", "module"))
                 or not runtime["versions"]["numpy"] or "threadpools" not in runtime
                 or "environment" not in runtime or "native" not in runtime
                 or info["metrics"] != group.score(key, info)):
             raise ValueError(f"Inconsistent batch evidence for {key}")
+        if key in KERNELS and info["output_sha256"] != variants[key.removesuffix("_kernel")]["batch"]["output_sha256"]:
+            raise ValueError("MathForge API and kernel outputs disagree")
         pids.add(variant["pid"])
