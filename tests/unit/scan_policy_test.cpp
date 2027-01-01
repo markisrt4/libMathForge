@@ -26,11 +26,12 @@ TEST(ProductionScanPolicy, ExactBuildAndSizeOnly) {
               "benchmarks/evidence/v0.4.0/android-aarch64/scan-neon-qualified-1048576.json.gz");
     EXPECT_TRUE(production_scan_policy("Linux/aarch64", "Release", "ForgePlatform-0.4.2").empty());
     EXPECT_TRUE(production_scan_policy("Android/aarch64", "Debug", "ForgePlatform-0.4.2").empty());
-    EXPECT_TRUE(production_scan_policy("Android/aarch64", "Release", "ForgePlatform-0.4.3").empty());
+    EXPECT_TRUE(
+        production_scan_policy("Android/aarch64", "Release", "ForgePlatform-0.4.3").empty());
 
     ScanPreferenceCache cache(evidence.identity, qualified);
-    for (const auto size : std::array<std::size_t, 4>{4097, 65536, qualified_size - 1,
-                                                     qualified_size + 1}) {
+    for (const auto size :
+         std::array<std::size_t, 4>{4097, 65536, qualified_size - 1, qualified_size + 1}) {
         const auto exact = cache.preference(qualified_size);
         EXPECT_EQ(exact.status, ScanPolicyStatus::matched);
         EXPECT_EQ(exact.implementation, ScanImplementation::neon_without_aes);
@@ -71,9 +72,9 @@ TEST(ProductionScanPolicy, CachedPreferenceNeverBypassesGuards) {
     const auto preference = [&] { return cache.preference(qualified_size); };
     EXPECT_EQ(select_scan(preference(), yes, yes, yes).implementation,
               ScanImplementation::neon_without_aes);
-    for (const auto decision : {select_scan(preference(), no, yes, yes),
-                                select_scan(preference(), yes, no, yes),
-                                select_scan(preference(), yes, yes, no)}) {
+    for (const auto decision :
+         {select_scan(preference(), no, yes, yes), select_scan(preference(), yes, no, yes),
+          select_scan(preference(), yes, yes, no)}) {
         EXPECT_EQ(decision.implementation, ScanImplementation::portable);
         EXPECT_NE(decision.status, ScanSelectionStatus::selected);
     }
@@ -81,7 +82,8 @@ TEST(ProductionScanPolicy, CachedPreferenceNeverBypassesGuards) {
 
 TEST(ProductionScanPolicy, QualifiedSizeAgreesWithPortable) {
     ASSERT_FALSE(qualified.empty());
-    const auto preference = match_scan_policy(qualified.front().identity, qualified_size, qualified);
+    const auto preference =
+        match_scan_policy(qualified.front().identity, qualified_size, qualified);
     std::vector<double> samples(qualified_size, 1.0);
     const auto check = [&] {
         const bool expected = portable_finite(samples);
