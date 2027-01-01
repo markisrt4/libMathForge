@@ -359,3 +359,36 @@ under `study.edges` for offline replay. This provides positive evidence even
 when forced inlining emits no remark. A missing tool or incomplete debug
 information can leave edges unknown. The same mixed and unknown rules as
 MF-O05e.1 apply. Keep the unstripped module and disassembly for inspection.
+
+## MF-O05e.11b collateral performance
+
+Reuse the MF-O05e.7 combined modules in their original build directories
+with the manifests, logs, remarks, cost records and disassembly intact.
+No recompilation is required. Use the updated Python scripts. With the
+same Bash `modules` array as above, including the all-default control,
+run a fresh comparison for each workload.
+
+```bash
+out=$(mktemp -d)
+for workload in ecef_to_geodetic frame_transform segment_distance \
+                quaternion_compose slerp_general slerp_near_parallel covariance_rotation; do
+    python3 benchmarks/comparative.py --compiler-study "${modules[@]}" \
+        --workload "$workload" --size 4096 --passes 8 --warmups 3 \
+        --repetitions 7 --max-retries 2 --output "$out/$workload.json" --summary-only
+    python3 benchmarks/compare.py "$out/$workload.json" --summary-only
+done
+```
+
+Compare native speedup and dispersion against the matched default **within
+each workload**. Explicit LTO mode, optimization level, helper setting,
+strict FP, build identity and numerical parity requirements still apply.
+The single-function study remains limited to forward ECEF.
+
+The summary's `inlining_evidence` labels `geodetic_to_ecef` as primary and
+the other registered geometric workloads as collateral. The per-variant
+`algorithm_controls` describe static evidence for the forward ECEF chain
+in the module. Even a verified transformation leaves `edge_execution`
+unmeasured. Accepted trials establish parity and timing for the selected
+workload only. A collateral timing change cannot establish which function
+ran or caused the change. Offline replay derives this distinction from
+existing records, including historical combined reports.

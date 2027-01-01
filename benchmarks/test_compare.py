@@ -11,6 +11,7 @@ from unittest.mock import patch
 from compare import compare, summarize
 from linker_banner import linker_banner, selected_linker
 from reporting import PLATFORM_VERSION, concise
+from run import GEOMETRIC
 
 
 class ComparisonTest(unittest.TestCase):
@@ -291,6 +292,56 @@ class SchemaTwoTest(unittest.TestCase):
         report["variants"][forced]["study"]["lto"] = "full"
         with self.assertRaisesRegex(ValueError, "fixed optimization"):
             summarize(report)
+
+    def test_combined_geometry_replay(self):
+        report, forced = self.algorithm_report(True)
+        original = summarize(report)
+        self.assertEqual(original["inlining_evidence"]["comparison"], "primary")
+        report["summary"] = original  # Replay must derive scope from validated trials.
+        for workload in GEOMETRIC:
+            if workload == "geodetic_to_ecef":
+                continue
+            with self.subTest(workload=workload):
+                report["workload"] = workload
+                for attempt in report["attempts"]:
+                    attempt["controller"]["workload"] = workload
+                replay = json.loads(json.dumps(report))
+                summary = concise(replay, summarize(replay))
+                self.assertEqual(summary["compiler_baseline"], original["compiler_baseline"])
+                self.assertEqual(summary["inlining_evidence"], {
+                    "scope": "static_forward_ecef_chain", "measured_workload": workload,
+                    "comparison": "collateral", "edge_execution": "unmeasured"})
+                self.assertEqual(summary["variants"][forced]["algorithm_controls"],
+                                 original["variants"][forced]["algorithm_controls"])
+
+    def test_collateral_guards(self):
+        report, forced = self.algorithm_report(True)
+        variants = report["variants"]
+        with self.assertRaisesRegex(ValueError, "geometric workload"):
+            compiler_study.validate(variants, "scan")
+        candidate = variants[forced]["study"]
+        mode = candidate.pop("lto")
+        with self.assertRaisesRegex(ValueError, "explicit LTO"):
+            compiler_study.validate(variants, "frame_transform")
+        candidate["lto"] = mode
+        digest = candidate["sources_sha256"]
+        candidate["sources_sha256"] = "b"*64
+        with self.assertRaisesRegex(ValueError, "differing compiler"):
+            compiler_study.validate(variants, "segment_distance")
+        candidate["sources_sha256"] = digest
+        report["workload"] = "ecef_to_geodetic"
+        with self.assertRaisesRegex(ValueError, "Different workload"):
+            summarize(report)
+        for attempt in report["attempts"]:
+            attempt["controller"]["workload"] = report["workload"]
+            attempt["controller"]["parity"] = attempt["worker"]["parity"] = False
+        with self.assertRaisesRegex(ValueError, "Invalid measured attempt"):
+            summarize(report)
+
+    def test_single_function_still_requires_forward(self):
+        report, _ = self.algorithm_report()
+        with self.assertRaisesRegex(ValueError, "forward ECEF"):
+            compiler_study.validate(report["variants"], "frame_transform")
 
     def test_algorithm_study_replay(self):
         report, forced = self.algorithm_report()
