@@ -60,8 +60,9 @@ Quaternion Quaternion::slerp(const Quaternion& other, double fraction) const {
                 y_ + fraction * (sign * other.y_ - y_), z_ + fraction * (sign * other.z_ - z_)};
     }
     const double angle = std::acos(std::min(1.0, dot));
-    const double left = std::sin((1 - fraction) * angle) / std::sin(angle);
-    const double right = sign * std::sin(fraction * angle) / std::sin(angle);
+    const double sin_angle = std::sin(angle);
+    const double left = std::sin((1 - fraction) * angle) / sin_angle;
+    const double right = sign * std::sin(fraction * angle) / sin_angle;
     return {left * w_ + right * other.w_, left * x_ + right * other.x_,
             left * y_ + right * other.y_, left * z_ + right * other.z_};
 }
