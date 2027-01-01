@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import qualify_normalization as campaign
 import worker
 import worker_client
 from precision import (EXPONENTS, FORMATS, HYBRIDS, NORMALIZATIONS, NORMS, RANGES, SHAPES,
@@ -232,6 +233,28 @@ class LifecycleTest(unittest.TestCase):
             self.assertEqual(client.select("scalar"), expected)
             self.assertTrue(client.parity())
             self.assertEqual(client.batch("scan", 2, scan_target="scalar")["actual"], expected)
+
+    def test_normalization_campaign(self):
+        module = load_module(MODULE)
+        with self.assertRaises(ValueError):
+            campaign.qualify(module, 811, 0)
+        report = campaign.qualify(module, 811, 6)
+        self.assertEqual(report, json.loads(json.dumps(report, allow_nan=False)))
+        self.assertEqual(len(report["results"]), 2*2*len(campaign.DOMAINS))
+        for row in report["results"]:
+            width = SHAPES[row["workload"]][0]
+            fmt = FORMATS[row["format"]]
+            inputs = campaign.generate(report["seed"], row["domain"], fmt, width, 6)
+            self.assertEqual(set(row["methods"]), {"robust", "scaled", "guarded", *HYBRIDS})
+            for metrics in row["methods"].values():
+                self.assertEqual(metrics["components"], 6*width)
+                if row["domain"] == "ordinary":
+                    self.assertEqual(metrics["nonfinite"], 0)
+                worst = metrics["worst"]
+                if worst is not None:
+                    self.assertEqual(worst["ulp"], metrics["max_ulp"])
+                    self.assertEqual(worst["input_bits"],
+                                     campaign.row_bits(inputs, width*worst["row"], width))
 
     def test_norm_edge_cases(self):
         module = load_module(MODULE)

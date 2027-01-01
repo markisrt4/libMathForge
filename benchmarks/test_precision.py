@@ -1,6 +1,10 @@
 """Analytical reference checks independent of the native kernels and scheduler."""
 
 import math
+from array import array
+from unittest.mock import patch
+
+import qualify_normalization as campaign
 from itertools import product
 import unittest
 from decimal import Decimal as D, localcontext
@@ -10,6 +14,45 @@ from precision import (EXPONENTS, FORMATS, NORMS, PERIOD, RANGES, SHAPES, errors
 
 
 class PrecisionTest(unittest.TestCase):
+    def test_campaign_inputs(self):
+        for domain, fmt, width in product(campaign.DOMAINS, FORMATS.values(), (3, 4)):
+            data = campaign.generate(811, domain, fmt, width, 6)
+            self.assertEqual(data.typecode, fmt)
+            self.assertEqual(data, campaign.generate(811, domain, fmt, width, 7)[:-width])
+            self.assertNotEqual(data, campaign.generate(812, domain, fmt, width, 6))
+            self.assertTrue(all(math.isfinite(x) and x != 0 for x in data))
+            if domain == "subnormal":
+                self.assertLess(max(map(abs, data)), 2.0**(-126 if fmt == "f" else -1022))
+            if domain == "boundary":
+                self.assertEqual(routing(data, width, fmt, 6)["direct"], 4)
+
+    def test_campaign_oracle_tiles_and_disagreement(self):
+        data = campaign.generate(811, "ordinary", "f", 3, PERIOD+1)
+        refs = campaign.references("range_normalize", data)
+        self.assertEqual(len(refs), len(data))
+        self.assertEqual(refs[-3:], oracle("range_normalize", data[-3:], 1, 180))
+        with patch.object(campaign, "oracle", side_effect=[[D(1)], [D(2)]]):
+            with self.assertRaisesRegex(ValueError, "Oracle disagreement"):
+                campaign.references("range_normalize", data[:3])
+
+    def test_campaign_distribution_and_bits(self):
+        for fmt, step, minus_zero in (("f", 2.0**-23, "0x80000000"),
+                                      ("d", 2.0**-52, "0x8000000000000000")):
+            inputs = array(fmt, [-0.0, 1, 2, 3, 4, 5])
+            outputs = array(fmt, [1, 1+step, math.nan, 1+7*step, 1, 1+2*step])
+            result = campaign.distribution(inputs, outputs, [D(1)]*6, 3)
+            self.assertEqual(result["ulp_percentiles"], {"p50": 1, "p90": 7, "p95": 7, "p99": 7})
+            self.assertEqual(result["correctly_rounded_fraction"], 2/6)
+            self.assertEqual(result["nonfinite"], 1)
+            self.assertEqual(result["first_nonfinite"]["input_bits"][0], minus_zero)
+            self.assertEqual(result["worst"]["row"], 1)
+            self.assertEqual(result["worst"]["component"], 0)
+            self.assertEqual(result["worst"]["ulp"], 7)
+            self.assertEqual(result["worst"]["output_bits"], campaign.row_bits(outputs, 3, 3))
+            invalid = campaign.distribution(inputs, array(fmt, [math.nan]*6), [D(1)]*6, 3)
+            self.assertIsNone(invalid["worst"])
+            self.assertIsNone(invalid["ulp_percentiles"]["p99"])
+
     def test_known_results(self):
         v = list(map(D, (3, 4, 0)))
         self.assertEqual(reference("fp_add", v), [7, 4, 3])
