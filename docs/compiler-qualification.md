@@ -131,3 +131,100 @@ MAD, trial rejections, deployment status and module bytes together. Partial
 CPU identity limits conclusions to the measured run. No compiler result
 authorizes dispatch. The study does not isolate vectorization from other
 O3 transformations. Use the remarks and disassembly to investigate causes.
+
+## MF-O05d link-time optimization
+
+Use native Linux, Ninja, Python 3.10+, a recent Clang/LLD pair, objdump,
+GoogleTest and Forge Platform 0.4.2 (CPU SDK prefix in `SDK` and Python
+package in the active environment). The configure probe links a small
+program with the selected options without running it. An incompatible
+linker, unsupported remark flags or unsupported mode fails configuration.
+GCC with GNU ld.bfd supports disabled and full only. For that experiment
+set CXX to g++ and omit thin from both loops and the module list below.
+
+An unset `MATHFORGE_BENCH_LTO` retains the previous build. Explicit
+`disabled`, `full` and `thin` select the same private module source layout
+using the five libraries' source lists directly. This keeps bitcode out
+of installed archives and avoids archive plugin differences. Use the new
+disabled build as the control. Historical reports still replay separately.
+
+Forge Platform v1 supplies strict FP, contraction off, the selected level
+and `-fno-lto`. The study leaves CMake IPO off. Enabled modes append the
+specific LTO switch after the SDK option on the private targets only.
+The link driver receives explicit FP, optimization and LTO flags. Clang
+uses LLD with matching optimizer and code generation levels. GCC full
+uses `-flto -flto-partition=none`. The external CPU SDK remains prebuilt.
+Do not add compiler wrappers, caches, feedback profiles or custom flags.
+
+### Clean builds and correctness
+
+Use a fresh directory per build. Keep the printed root for the comparisons.
+The recorder refuses to overwrite an existing log. Its first build targets
+only the module. Build the remaining tests separately.
+
+```bash
+set -euo pipefail
+export CXX=clang++
+root=$(mktemp -d)
+echo "$root"
+git rev-parse HEAD > "$root/revision"
+for level in O2 O3; do
+    profile=portable
+    if [ "$level" = O3 ]; then profile=auto-vectorized; fi
+    for mode in disabled full thin; do
+        build="$root/$level-$mode"
+        cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$SDK" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DMATHFORGE_PROFILE="$profile" -DMATHFORGE_PLATFORM=ON \
+            -DMATHFORGE_HIGHWAY=OFF -DMATHFORGE_BUILD_BENCHMARKS=ON \
+            -DMATHFORGE_BENCH_INLINE=default -DMATHFORGE_BENCH_LTO="$mode" \
+            -DBUILD_TESTING=ON
+        python3 benchmarks/study_cost.py build "$build"
+        cmake --build "$build" --parallel 2
+        ctest --test-dir "$build" --output-on-failure --no-tests=error
+    done
+done
+```
+
+### Runtime comparisons
+
+```bash
+for level in O2 O3; do
+    modules=("$root/$level-disabled/mathforge_bench.so"
+             "$root/$level-full/mathforge_bench.so"
+             "$root/$level-thin/mathforge_bench.so")
+    for pair in quaternion_compose slerp_general covariance_rotation frame_transform \
+                segment_distance fp_add/fp32 fp_dot/fp64 range_normalize/fp32_hybrid_unit \
+                range_quaternion/fp64_hybrid_unit; do
+        job=${pair%/*}
+        args=()
+        if [[ "$pair" == */* ]]; then args=(--study-variant "${pair#*/}"); fi
+        report="$root/$level-${pair//\//-}.json"
+        python3 benchmarks/comparative.py --compiler-study "${modules[@]}" \
+            --workload "$job" "${args[@]}" --size 4096 --passes 8 \
+            --warmups 3 --repetitions 7 --max-retries 2 --summary-only --output "$report"
+        python3 benchmarks/compare.py "$report" --summary-only
+    done
+done
+```
+
+Only one axis may vary. Compare median native items/s, MAD and rejection
+counts against disabled at the same level first. Inspect geometric parity
+and precision probe agreement before interpreting gains. Compare O2 with
+O3 separately by passing two modules at fixed LTO and inlining. No study
+result changes production policy.
+
+Keep compiler-cost.json and compiler.log alongside all MF-O05b artifacts.
+Clang records YAML link remarks including ThinLTO task files. GCC emits
+link diagnostics into the log. Replay checks recorded commands, strict flags,
+object membership, linker identity, hashes and serial cost consistency.
+Collection checks files on disk. Retain the originals for independent review.
+
+The launcher sums compiler invocation wall times and measures the final
+driver link separately, including LTO backend work. Clean elapsed time
+also includes serial build orchestration, recording and disassembly.
+Peak RSS in KiB uses Linux RUSAGE_CHILDREN per launcher. Compile peak is
+the largest invocation peak. These are high-water marks for individual
+processes, not simultaneous process-tree totals. Ninja runs one job at a
+time. Linker-internal threading and diagnostic I/O can affect costs.
+Treat these as secondary measurements to runtime throughput.
