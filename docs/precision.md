@@ -43,7 +43,7 @@ contraction settings. Do not enable fast-math to obtain vectorized reductions.
 ## Comparative precision experiments (MF-O08b)
 
 Use one freshly built module per comparison. The controller starts one
-worker for each format and uses Forge Platform's existing interleaving,
+worker for each variant and uses Forge Platform's existing interleaving,
 warmups, observer affinity checks, cooldown, retries and raw attempt log.
 The research kernels share a C++ template compiled separately from the
 production libraries with the selected profile. They have a private batch
@@ -171,3 +171,62 @@ Use the [existing thermal and placement controls](benchmarks.md) appropriate
 for the device. For example, add `--cooldown-celsius 70 --cooldown-seconds 30`
 only where thermal observations are available. Increase passes for short
 batches. Retain failed reports and investigate before continuing the matrix.
+
+## Range-aware norms (MF-O08d)
+
+Each comparison interleaves six workers in one build. Choose
+`range_magnitude` for XYZ length, `range_normalize` for XYZ normalization
+or `range_quaternion` for WXYZ normalization without composition.
+
+- `fp32` and `fp64` use three-argument hypot for vectors and nested
+  pairwise hypot for quaternions.
+- The `_scaled` variants divide by the maximum absolute component before
+  squaring and restore the scale after sqrt. Nonfinite inputs use hypot.
+- The `_guarded` variants use sqrt of the ordered sum of squares when
+  at least one component is nonzero and every nonzero absolute value
+  lies in [2^-63, 2^62] for FP32 or [2^-511, 2^510] for FP64.
+  This keeps each nonzero square normal and leaves room for four terms.
+  All other rows use the robust implementation.
+
+Each normalization divides by the computed length. Zero or nonfinite
+lengths produce NaN components as a private test sentinel. Native regressions
+exercise those cases and representable lengths whose direct squares would
+overflow or underflow. Timed fixtures use finite nonzero rows. Review
+absolute, relative and ULP maxima against the Decimal reference together.
+Tiny components can round to zero even with a representable length.
+
+Three additional ranges use format-specific values. Compare algorithms
+within each format using `speedup_vs_robust` (median throughput ratio).
+The existing `native_speedup` always uses robust FP64 as its denominator.
+
+- `mixed` combines large, ordinary and subnormal components within a row.
+- `boundary` samples each inclusive guard endpoint and both adjacent values.
+- `heterogeneous` alternates direct and fallback rows, including unsafe
+  squares and mixed scales. Half of a complete 32-row tile uses each path.
+  The predictable sequence measures combined guard and arithmetic cost.
+  It cannot establish a branch misprediction rate.
+
+Guarded `routing` records direct and fallback counts per pass and the
+direct fraction. An untimed native scan uses the timed kernel's predicate.
+Preparation and offline replay check counts against the deterministic
+fixture including partial tiles. Preserve gradual underflow and strict FP.
+
+After the clean build and tests above, retain compiler.log and inspect
+`vectorization_remarks` for precision.cpp alongside disassembly of the
+norm loops. Shared template source locations can cover multiple variants.
+
+```bash
+for job in range_magnitude range_normalize range_quaternion; do
+    for range in ordinary large small near_overflow subnormal native_near_overflow \
+                 native_subnormal mixed boundary heterogeneous; do
+        for size in 256 1048576; do
+            report="$build/$job-$range-$size.json"
+            python3 benchmarks/comparative.py "$build/mathforge_bench.so" \
+                --workload "$job" --input-range "$range" --size "$size" \
+                --passes 8 --warmups 3 --repetitions 7 --max-retries 2 \
+                --output "$report" --summary-only
+            python3 benchmarks/compare.py "$report" --summary-only
+        done
+    done
+done
+```
