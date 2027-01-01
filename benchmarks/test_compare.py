@@ -6,6 +6,7 @@ import algorithm_evidence
 import compiler_study
 import precision
 import unittest
+from unittest.mock import patch
 
 from compare import compare, summarize
 from linker_banner import linker_banner, selected_linker
@@ -212,13 +213,13 @@ class SchemaTwoTest(unittest.TestCase):
         self.assertFalse(algorithm_evidence.inline_remark(record.replace("normalized_geodetic", "other"),
                                                           "wrap_signed"))
 
-    def test_algorithm_study_replay(self):
+    def algorithm_report(self, combined=False, baseline="default"):
         report = self.lto_report()
         report["workload"] = "geodetic_to_ecef"
         old = report.pop("variants")
         report["variants"] = {}
         labels = {}
-        for index, (key, control) in enumerate(zip(old, ("default", "forced"), strict=True)):
+        for index, (key, control) in enumerate(zip(old, (baseline, "forced"), strict=True)):
             row = copy.deepcopy(old["O2-default-thin"])
             meta = row["study"]
             edges = {"inlined": [], "calls": []}
@@ -228,12 +229,22 @@ class SchemaTwoTest(unittest.TestCase):
             else:
                 edges["calls"].append(["mathforge::normalized_geodetic(mathforge::GeodeticPoint)",
                                        "  10: bl 0x123 <mathforge::wrap_signed(double)>"])
-            meta.update(algorithm="wrap_signed", algorithm_inline=control, edges=edges)
+            if combined:
+                controls = dict(geodetic_to_ecef=control,
+                                normalized_geodetic="noinline" if index else "default", wrap_signed="default")
+                observations = {key: {"inlined": [], "calls": []} for key in controls}
+                observations["wrap_signed"] = edges
+                if index:
+                    observations["geodetic_to_ecef"]["frame"] = {
+                        "pc": "0x12", "stack": ["mathforge::geodetic_to_ecef()", "mathforge::bench::forward()"]}
+                meta.update(algorithm_controls=controls, edges=observations)
+                flags = ["-g"] + [f"-DMF_ALGORITHM_{k}={v}" for k, v in controls.items()]
+            else:
+                meta.update(algorithm="wrap_signed", algorithm_inline=control, edges=edges)
+                flags = ["-DMF_ALGORITHM_TARGET_wrap_signed=1", "-DMF_ALGORITHM_"+control.upper()+"=1"]
             for unit, command in meta["cost"]["compile"].items():
                 if unit != "precision.cpp":
-                    command["argv"].extend(["-DMF_ALGORITHM_TARGET_wrap_signed=1",
-                                            "-DMF_ALGORITHM_"+control.upper()+"=1",
-                                            "-include", "algorithm_inline.hpp", "-Rpass=inline"])
+                    command["argv"].extend(flags + ["-include", "algorithm_inline.hpp", "-Rpass=inline"])
                     row["commands"][unit] = " ".join(command["argv"])
             label = labels[key] = compiler_study.label(meta)
             row.update(pid=index+1, module=label+".so")
@@ -243,8 +254,47 @@ class SchemaTwoTest(unittest.TestCase):
             label = labels[controller["variant"]]
             controller.update(variant=label, workload=report["workload"])
             controller["measurement"]["name"] = attempt["worker"]["variant"] = label
+        return report, labels["O2-default-thin"]
+
+    @patch("algorithm_evidence.shutil.which", return_value="addr2line")
+    @patch("algorithm_evidence.subprocess.run")
+    def test_linked_inline_chain(self, run, which):
+        run.return_value.stdout = ("0x0012\n_ZN9mathforge19normalized_geodeticEfv\nx.cpp:1\n"
+                                   "_ZN9mathforge16geodetic_to_ecefEfv\nx.cpp:2\n"
+                                   "_ZN9mathforge5bench7forwardEfv\ny.cpp:3\n")
+        listing = "0001 <mathforge::bench::forward()>:\n  12: bl 42 <mathforge::wrap_signed(double)>"
+        edges = algorithm_evidence.collect_edges(algorithm_evidence.CALLERS, [], listing, None, {}, "module.so")
+        for name in ("normalized_geodetic", "geodetic_to_ecef"):
+            self.assertEqual(edges[name]["frame"]["pc"], "0x12")
+        self.assertEqual(len(edges["wrap_signed"]["calls"]), 1)
+        which.return_value = None
+        missing = algorithm_evidence.collect_edges(algorithm_evidence.CALLERS, [], listing, None, {}, "module.so")
+        self.assertNotIn("frame", missing["geodetic_to_ecef"])
+
+    def test_combined_replay(self):
+        report, forced = self.algorithm_report(True)
+        summary = summarize(json.loads(json.dumps(report, sort_keys=True)))
+        self.assertEqual(summary["compiler_baseline"], "O2-default-thin-ecef-default-default-default")
+        outcomes = summary["variants"][forced]["algorithm_controls"]
+        self.assertTrue(outcomes["geodetic_to_ecef"]["request_verified"])
+        self.assertIsNone(outcomes["normalized_geodetic"]["request_verified"])
+        self.assertEqual(outcomes["wrap_signed"]["requested"], "default")
+        self.assertTrue(outcomes["wrap_signed"]["changed_from_default"])
+        meta = report["variants"][forced]["study"]
+        meta["edges"]["geodetic_to_ecef"]["frame"]["stack"].reverse()
+        with self.assertRaisesRegex(ValueError, "Unrelated inline frame"):
+            summarize(report)
+        report, forced = self.algorithm_report(True, "noinline")
+        with self.assertRaisesRegex(ValueError, "matched algorithm default"):
+            summarize(report)
+        report, forced = self.algorithm_report(True)
+        report["variants"][forced]["study"]["lto"] = "full"
+        with self.assertRaisesRegex(ValueError, "fixed optimization"):
+            summarize(report)
+
+    def test_algorithm_study_replay(self):
+        report, forced = self.algorithm_report()
         summary = summarize(json.loads(json.dumps(report)))
-        forced = labels["O2-default-thin"]
         result = summary["variants"][forced]["algorithm_inlining"]
         self.assertTrue(result["request_verified"])
         self.assertTrue(result["changed_from_default"])

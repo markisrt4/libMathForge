@@ -301,3 +301,61 @@ observations cannot prove execution frequency. Indirect calls, transformed
 or eliminated callers, unsupported diagnostic formats and stripped symbols
 can prevent attribution. Treat timing differences as diagnostic when
 verification or a change from default is absent.
+
+## MF-O05e.7 combined ECEF inlining
+
+Use a fresh directory per combination. Setting any of the three controls
+below explicitly selects combined mode. Omitted controls then use `default`.
+Each accepts `default`, `noinline` or `forced` (Clang only for forced).
+Leave the single-function selector unset. The original MF-O05e.1 interface
+and its reports remain separate. Include an explicitly all-default combined
+build in every comparison. Keep the compiler, SDK, sources, helper mode,
+strict FP flags, optimization level and LTO mode fixed within a report.
+
+Run with the MF-O05d prerequisites and SDK prefix in Bash. This example
+compares the default, two simultaneous requests and a third added request.
+Repeat in a fresh root for O2 (`portable`) or another LTO mode.
+
+```bash
+export CXX=clang++
+root=$(mktemp -d)
+git rev-parse HEAD > "$root/revision"
+modules=()
+for modes in default-default-default forced-noinline-default forced-noinline-forced; do
+    IFS=- read -r forward normalized wrap <<< "$modes"
+    build="$root/$modes"
+    cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_PREFIX_PATH="$SDK" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+        -DMATHFORGE_PLATFORM=ON -DMATHFORGE_HIGHWAY=OFF \
+        -DMATHFORGE_BUILD_BENCHMARKS=ON -DBUILD_TESTING=ON \
+        -DMATHFORGE_PROFILE=auto-vectorized -DMATHFORGE_BENCH_LTO=full \
+        -DMATHFORGE_BENCH_INLINE=default \
+        -DMATHFORGE_BENCH_INLINE_GEODETIC_TO_ECEF="$forward" \
+        -DMATHFORGE_BENCH_INLINE_NORMALIZED_GEODETIC="$normalized" \
+        -DMATHFORGE_BENCH_INLINE_WRAP_SIGNED="$wrap"
+    python3 benchmarks/study_cost.py build "$build"
+    ctest --test-dir "$build" -R '^mathforge_benchmark_(comparison|parity)$' \
+        --output-on-failure --no-tests=error
+    modules+=("$build/mathforge_bench.so")
+done
+python3 benchmarks/comparative.py --compiler-study "${modules[@]}" \
+    --workload geodetic_to_ecef --size 4096 --passes 8 --warmups 3 \
+    --repetitions 7 --max-retries 2 --output "$root/combined.json" --summary-only
+python3 benchmarks/compare.py "$root/combined.json" --summary-only
+```
+
+Inspect `algorithm_controls` for every variant. Labels list the callees in
+chain order, from `bench::forward` through `geodetic_to_ecef`,
+`normalized_geodetic` and `wrap_signed`. Each entry compares the observed
+edge with its all-default counterpart, even for an unchanged request.
+A change on such an edge suggests an interaction. Isolate one variable
+at a time before assigning causality.
+
+Combined builds include debug information in the private module, so compare
+file sizes only within the matched set. With GNU `addr2line` or
+`llvm-addr2line` on PATH, the collector checks linked instruction addresses
+for adjacent inline frames. It retains a matching PC and function stack
+under `study.edges` for offline replay. This provides positive evidence even
+when forced inlining emits no remark. A missing tool or incomplete debug
+information can leave edges unknown. The same mixed and unknown rules as
+MF-O05e.1 apply. Keep the unstripped module and disassembly for inspection.
