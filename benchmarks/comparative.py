@@ -253,7 +253,7 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
             adapters.append(adapter_type(workload, variant, "item", config,
                                          invocation.action, invocation.check))
         if study:
-            compiler_study.validate(variants)
+            compiler_study.validate(variants, workload)
             if workload not in NORMS and len({v["study"]["inline"] for v in variants.values()}) > 1:
                 raise ValueError("Inlining comparisons require a specialized norm workload")
         if batch_config:

@@ -7,9 +7,11 @@ import re
 import shlex
 
 if __package__:
+    from . import algorithm_evidence
     from .linker_banner import linker_banner, selected_linker
     from .run import STUDY_UNITS, build_evidence
 else:
+    import algorithm_evidence
     from linker_banner import linker_banner, selected_linker
     from run import STUDY_UNITS, build_evidence
 
@@ -42,6 +44,9 @@ def collect(path):
         if remarks != cost["remarks"]:
             raise ValueError("Changed LTO remarks")
         meta["cost"] = cost
+        if "algorithm" in meta:
+            meta["edges"] = algorithm_evidence.collect(
+                meta["algorithm"], lines, listing.decode(errors="replace"), directory, remarks)
         # Production and private copies have the same source basenames. Use
         # the invocations recorded on the two benchmark targets exclusively.
         evidence["commands"] = {unit: shlex.join(row["argv"]) for unit, row in cost["compile"].items()}
@@ -51,6 +56,8 @@ def collect(path):
 
 def label(meta):
     suffix = "-"+meta["lto"] if "lto" in meta else ""
+    if "algorithm" in meta:
+        suffix += "-"+meta["algorithm"]+"-"+meta["algorithm_inline"]
     return meta["level"]+"-"+meta["inline"]+suffix
 
 
@@ -105,7 +112,19 @@ def flags(unit, command, meta, family=None):
         args = lto_options(unit, args, meta, family)
     elif "-fno-lto" not in args or any(a.startswith("-flto") for a in args):
         raise ValueError(f"{unit} expected SDK LTO disablement")
-    if unit == "precision.cpp" and not any(
+    controlled = "algorithm" in meta and unit != "precision.cpp"
+    expected = []
+    if controlled:
+        expected = ["-DMF_ALGORITHM_TARGET_"+meta["algorithm"]+"=1",
+                    "-DMF_ALGORITHM_"+meta["algorithm_inline"].upper()+"=1"]
+        if meta["algorithm_inline"] == "forced" and family != "Clang":
+            raise ValueError("Forced algorithm inlining requires Clang")
+    headers = [arg for i, arg in enumerate(args) if i and args[i-1] == "-include"
+               and Path(arg).name == "algorithm_inline.hpp"]
+    if (len(headers) != int(controlled) or
+            sorted(a for a in args if a.startswith("-DMF_ALGORITHM_")) != sorted(expected)):
+        raise ValueError(f"{unit} algorithm control mismatch")
+    if (unit == "precision.cpp" or controlled) and not any(
             arg.startswith(("-Rpass", "-fopt-info")) and "inline" in arg for arg in args):
         raise ValueError("Missing inlining diagnostics")
     definitions = [arg for arg in args if arg.startswith("-DMF_STUDY_")]
@@ -114,7 +133,7 @@ def flags(unit, command, meta, family=None):
         raise ValueError(f"{unit} inlining definition mismatch")
     # CMake's Release optimization precedes the SDK's final level. Keep all
     # other options except the study axis, its label and diagnostic switches.
-    return [arg for arg in args if not arg.startswith(("-O", "-DMF_STUDY_", "-Rpass",
+    return [arg for arg in args if not arg.startswith(("-O", "-DMF_STUDY_", "-DMF_ALGORITHM_", "-Rpass",
                                                        "-fopt-info", "-DMATHFORGE_SCAN_PROFILE="))]
 
 
@@ -179,14 +198,25 @@ def validate_cost(meta, family, commands):
     return link["linker_version"], [a for a in args if not a.startswith(("-O", "-fopt-info"))]
 
 
-def validate(variants):
+def validate(variants, workload=None):
     if len(variants) < 2:
         raise ValueError("Expected independent study builds")
     identities, pids, modules = {}, set(), set()
+    algorithms = {}
+    axis = None
     common = None
     for name, row in variants.items():
         meta, profile = row["study"], row["profile"]
         level, mode = meta["level"], meta["inline"]
+        if any(k in meta for k in ("algorithm", "algorithm_inline", "edges")):
+            if workload != "geodetic_to_ecef" or "lto" not in meta:
+                raise ValueError("Algorithm study requires forward ECEF and explicit LTO mode")
+            algorithm_evidence.assessment(meta)
+            current = (level, mode, meta["lto"], meta["algorithm"])
+            if axis is not None and axis != current:
+                raise ValueError("Change only the selected algorithm's inlining control")
+            axis = current
+            algorithms[meta["algorithm_inline"]] = name
         if (mode not in MODES or level not in LEVELS.values() or level != LEVELS.get(profile["effective"])
                 or profile["requested"] != profile["effective"] or profile["configuration"] != "Release"
                 or profile["backend"] != "portable" or not profile["provider"].startswith("ForgePlatform-")
@@ -218,6 +248,10 @@ def validate(variants):
         pids.add(row["pid"])
     if len(pids) != len(variants) or len(modules) != len(variants):
         raise ValueError("Expected isolated compiler workers and distinct modules")
+    if algorithms:
+        if len(algorithms) != len(variants) or "default" not in algorithms:
+            raise ValueError("Include a matched algorithm default baseline")
+        return algorithms["default"]
     levels, modes, ltos = zip(*identities)
     if len(set(ltos)) > 1:
         if len(set(levels)) != 1 or len(set(modes)) != 1 or "disabled" not in ltos:

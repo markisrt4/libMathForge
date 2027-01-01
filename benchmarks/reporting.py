@@ -256,7 +256,7 @@ def _summarize(report):
     if study:
         require("batch_config" not in report and set(report["compiler_study"]) == {"variant"},
                 "Invalid study selection")
-        baseline = compiler_study.validate(variants)
+        baseline = compiler_study.validate(variants, workload)
         if len({v["study"]["inline"] for v in variants.values()}) > 1:
             require(workload in NORMS, "Inlining comparisons require a specialized norm workload")
         if research:
@@ -312,6 +312,14 @@ def _summarize(report):
             meta = variant["study"]
             require(deployment["identity_status"] not in ("deployment_mismatch", "build_mismatch"),
                     "Compiler deployment mismatch")
+            if "algorithm" in meta:
+                assessment = compiler_study.algorithm_evidence.assessment
+                outcome = assessment(meta)
+                original = assessment(variants[baseline]["study"])["observed"]
+                outcome["changed_from_default"] = (
+                    original != outcome["observed"]
+                    if {original, outcome["observed"]} <= {"call", "inlined"} else None)
+                summary[name]["algorithm_inlining"] = outcome
             if "lto" in meta:
                 summary[name].update(compiler_study.cost_summary(meta))
             summary[name].update(level=meta["level"], inline=meta["inline"], module_bytes=meta["module_bytes"])
