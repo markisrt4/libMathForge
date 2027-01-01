@@ -174,7 +174,8 @@ batches. Retain failed reports and investigate before continuing the matrix.
 
 ## Range-aware norms (MF-O08d)
 
-Each comparison interleaves six workers in one build. Choose
+Magnitude interleaves six workers in one build. Normalization interleaves
+ten with the MF-O08d.5 extensions below. Choose
 `range_magnitude` for XYZ length, `range_normalize` for XYZ normalization
 or `range_quaternion` for WXYZ normalization without composition.
 
@@ -188,7 +189,7 @@ or `range_quaternion` for WXYZ normalization without composition.
   This keeps each nonzero square normal and leaves room for four terms.
   All other rows use the robust implementation.
 
-Each normalization divides by the computed length. Zero or nonfinite
+These three methods divide by the computed length for normalization. Zero or nonfinite
 lengths produce NaN components as a private test sentinel. Native regressions
 exercise those cases and representable lengths whose direct squares would
 overflow or underflow. Timed fixtures use finite nonzero rows. Review
@@ -228,5 +229,50 @@ for job in range_magnitude range_normalize range_quaternion; do
             python3 benchmarks/compare.py "$report" --summary-only
         done
     done
+done
+```
+
+
+### Hybrid normalization (MF-O08d.5)
+
+Rebuild the private module before collecting new evidence. Both
+`range_normalize` and `range_quaternion` add two methods per format.
+They share the inclusive direct guard above. For a finite nonzero row
+outside the guard, let s be the largest absolute component, r = v / s
+and d = sqrt(sum(r²)). All divisions use the selected format.
+
+| Method suffix | Scaled path | Numerical consequence |
+| --- | --- | --- |
+| `_hybrid` | v / (s × d) | Reconstructing length can overflow or round coarsely in the subnormal range. |
+| `_hybrid_unit` | r / d | The divisor stays between one and two in exact arithmetic. Tiny components can still round away during scaling. |
+
+For two equal maximum finite components the reconstructed length overflows,
+triggering the NaN sentinel. For two equal minimum positive subnormals the
+length rounds to one minimum subnormal under round-to-nearest, producing
+two unit components. The scaled-coordinate method should give approximately
+1/√2 for both components in either case. Native edge tests cover these
+examples separately from timed parity. Both hybrids route all-zero rows
+and rows containing infinity or NaN to robust hypot and reject invalid
+lengths with the same sentinel. Preserve gradual underflow.
+
+Hybrid `routing` includes `direct`, `scaled`, `robust` and their
+`_fraction` fields per pass. Native counts use the same classifier outside
+timing. Offline validation independently reconstructs all three counts
+and fractions. Expect zero robust rows in the finite nonzero timing matrix.
+Historical six-worker normalization evidence remains readable. Compare
+same-format throughput and dispersion alongside Decimal errors before
+drawing conclusions about the extra divisions or branch costs.
+
+The matrix above includes both methods automatically. For a focused
+comparison after the maintainer build and tests, run
+
+```bash
+for job in range_normalize range_quaternion; do
+    report="$build/$job-heterogeneous.json"
+    python3 benchmarks/comparative.py "$build/mathforge_bench.so" \
+        --workload "$job" --input-range heterogeneous --size 4096 \
+        --passes 8 --warmups 3 --repetitions 7 --max-retries 2 \
+        --output "$report" --summary-only
+    python3 benchmarks/compare.py "$report" --summary-only
 done
 ```
