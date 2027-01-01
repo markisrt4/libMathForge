@@ -8,8 +8,9 @@ namespace {
 using namespace mathforge::detail;
 
 constexpr ScanPolicyIdentity identity{"test-device", "GNU", "13.3.0", "runtime-dispatch", "1.0.7"};
-constexpr ScanPolicyRecord record{scan_policy_version, identity, 4097, 65536,
-                                  ScanImplementation::avx2, "test-revision", "test-evidence", true};
+constexpr ScanPolicyRecord record{
+    scan_policy_version, identity,        4097, 65536, ScanImplementation::avx2,
+    "test-revision",     "test-evidence", true};
 
 TEST(ScanPolicy, ExactIdentityAndSize) {
     const std::array records{record};
@@ -74,8 +75,10 @@ TEST(ScanSelector, IndependentEligibilityAndShortCircuit) {
     EXPECT_EQ(select_scan(preference, accept, accept, accept).implementation,
               ScanImplementation::avx2);
     calls = 0;
-    EXPECT_EQ(select_scan({ScanImplementation::avx2, ScanPolicyStatus::no_match},
-                          accept, accept, accept).implementation, ScanImplementation::portable);
+    EXPECT_EQ(
+        select_scan({ScanImplementation::avx2, ScanPolicyStatus::no_match}, accept, accept, accept)
+            .implementation,
+        ScanImplementation::portable);
     EXPECT_EQ(calls, 0);
 }
 
@@ -114,8 +117,8 @@ TEST(GuardedScan, PortableFallbackAndNumericalParity) {
             }
         }
     }
-    const auto fallback = scan_finite_report(samples,
-        {ScanImplementation::avx2, ScanPolicyStatus::unknown_identity});
+    const auto fallback =
+        scan_finite_report(samples, {ScanImplementation::avx2, ScanPolicyStatus::unknown_identity});
     EXPECT_EQ(fallback.selection.implementation, ScanImplementation::portable);
     EXPECT_STREQ(fallback.result.backend, "portable");
 }

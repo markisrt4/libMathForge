@@ -10,7 +10,7 @@ namespace mathforge::detail {
 /// Use one cache per thread or externally synchronize access.
 /// No hardware eligibility, function pointers or execution decisions are cached.
 class ScanPreferenceCache {
-public:
+  public:
     ScanPreferenceCache(ScanPolicyIdentity identity, std::span<const ScanPolicyRecord> records)
         : identity_(identity), records_(records) {}
 
@@ -21,7 +21,7 @@ public:
         return entry_->preference;
     }
 
-private:
+  private:
     struct Entry {
         std::size_t size;
         ScanPreference preference;

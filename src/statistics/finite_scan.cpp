@@ -1,11 +1,11 @@
 #include "finite_scan.hpp"
 
 #ifdef MATHFORGE_USE_HIGHWAY
-#include <limits>
-#include "scan_selector.hpp"
 #include "scan_identity.hpp"
 #include "scan_preference_cache.hpp"
+#include "scan_selector.hpp"
 #include <forge_platform/cpu.hpp>
+#include <limits>
 
 #undef HWY_TARGET_INCLUDE
 #define HWY_TARGET_INCLUDE "finite_scan.cpp"
@@ -92,12 +92,13 @@ bool highway_eligible(ScanImplementation implementation) {
 } // namespace
 
 bool scan_implementation_available(ScanImplementation implementation) {
-    return implementation == ScanImplementation::portable || compiled_scan(implementation) != nullptr;
+    return implementation == ScanImplementation::portable ||
+           compiled_scan(implementation) != nullptr;
 }
 
 ScanExecution scan_finite_report(std::span<const double> samples, ScanPreference preference) {
-    const auto decision = select_scan(preference, scan_implementation_available,
-                                      platform_eligible, highway_eligible);
+    const auto decision =
+        select_scan(preference, scan_implementation_available, platform_eligible, highway_eligible);
     if (decision.status == ScanSelectionStatus::selected) {
         if (const auto function = compiled_scan(decision.implementation)) {
             return {preference, decision, function(samples.data(), samples.size())};
@@ -140,7 +141,8 @@ bool scan_implementation_available(ScanImplementation implementation) {
 }
 
 ScanExecution scan_finite_automatic_report(std::span<const double> samples) {
-    return scan_finite_report(samples, {ScanImplementation::portable, ScanPolicyStatus::unknown_identity});
+    return scan_finite_report(samples,
+                              {ScanImplementation::portable, ScanPolicyStatus::unknown_identity});
 }
 
 ScanResult scan_finite(std::span<const double> samples) {

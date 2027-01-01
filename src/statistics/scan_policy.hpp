@@ -47,9 +47,9 @@ struct ScanPreference {
 ScanResult scan_finite_preferred(std::span<const double> samples, ScanPreference preference);
 
 /// Match immutable preferences only; this does not authorize ISA execution.
-[[nodiscard]] inline ScanPreference
-match_scan_policy(const ScanPolicyIdentity& identity, std::size_t size,
-                  std::span<const ScanPolicyRecord> records) {
+[[nodiscard]] inline ScanPreference match_scan_policy(const ScanPolicyIdentity& identity,
+                                                      std::size_t size,
+                                                      std::span<const ScanPolicyRecord> records) {
     if (!identity.complete()) {
         return {ScanImplementation::portable, ScanPolicyStatus::unknown_identity};
     }

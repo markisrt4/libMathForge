@@ -7,7 +7,7 @@ namespace mathforge::detail {
 
 /// Own the canonical deployment string for the lifetime of policy views.
 class ScanIdentity {
-public:
+  public:
     ScanIdentity() noexcept {
         namespace cpu = forge::platform::cpu;
         try {
@@ -22,8 +22,10 @@ public:
 
     [[nodiscard]] const char* state() const {
         using forge::platform::cpu::IdentityState;
-        if (identity_.state == IdentityState::complete) return "complete";
-        if (identity_.state == IdentityState::partial) return "partial";
+        if (identity_.state == IdentityState::complete)
+            return "complete";
+        if (identity_.state == IdentityState::partial)
+            return "partial";
         return "unavailable";
     }
 
@@ -31,11 +33,12 @@ public:
         return {identity_.fingerprint, MATHFORGE_SCAN_COMPILER, MATHFORGE_SCAN_COMPILER_VERSION,
                 MATHFORGE_SCAN_PROFILE,
                 std::string_view(MATHFORGE_SCAN_HIGHWAY_VERSION) == "unknown" ||
-                std::string_view(MATHFORGE_SCAN_HIGHWAY_VERSION) == "disabled"
-                    ? "" : MATHFORGE_SCAN_HIGHWAY_VERSION};
+                        std::string_view(MATHFORGE_SCAN_HIGHWAY_VERSION) == "disabled"
+                    ? ""
+                    : MATHFORGE_SCAN_HIGHWAY_VERSION};
     }
 
-private:
+  private:
     forge::platform::cpu::DeploymentIdentity identity_{
         forge::platform::cpu::IdentityState::unavailable, {}};
 };
