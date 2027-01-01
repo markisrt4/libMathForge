@@ -9,7 +9,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 if __package__:
-    from . import batch_normalization as batches
+    from . import batch_normalization as batches, compiler_study
     from .precision import EXPONENTS, NORMS, RANGES, SHAPES, variants as precision_variants
     from .deployment import python_identity
     from .reporting import PLATFORM_VERSION, concise, summarize, trial_counts
@@ -17,6 +17,7 @@ if __package__:
     from .worker_client import RequestError, Worker, WorkerError
 else:
     import batch_normalization as batches
+    import compiler_study
     from precision import EXPONENTS, NORMS, RANGES, SHAPES, variants as precision_variants
     from deployment import python_identity
     from reporting import PLATFORM_VERSION, concise, summarize, trial_counts
@@ -120,7 +121,8 @@ def associate(report, log, config, workload):
 
 def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
             interleaved=True, cooldown_celsius=None, cooldown_seconds=30, max_retries=0,
-            timeout=30, targets=None, domain=None, batch_format=None, allocation=None, seed=None):
+            timeout=30, targets=None, domain=None, batch_format=None, allocation=None, seed=None,
+            study=False, study_variant=None):
     """Collect one workload across builds or isolated selections of one dispatch build."""
     paths = [Path(module).resolve() for module in modules]
     research = workload in SHAPES
@@ -130,7 +132,21 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
     skipped = {}
     if batch_format is None and (allocation is not None or seed is not None):
         raise ValueError("Batch options require --batch-format")
-    if batch_format is not None:
+    if study_variant is not None and not study:
+        raise ValueError("--study-variant requires --compiler-study")
+    if study:
+        if (batch_format is not None or targets is not None or len(set(paths)) != len(paths)
+                or len(paths) < 2 or workload not in (*WORKLOADS, *SHAPES)):
+            raise ValueError("Compiler comparison requires independent modules and no batch or scan selection")
+        if research:
+            domain = domain or "ordinary"
+            if (study_variant not in precision_variants(workload) or
+                    not (domain in EXPONENTS or (workload in NORMS and domain in RANGES))):
+                raise ValueError("Expected a fixed valid --study-variant and input range")
+        elif study_variant is not None:
+            raise ValueError("Native workloads do not select a precision variant")
+        jobs = [(path, None, study_variant) for path in paths]
+    elif batch_format is not None:
         if len(paths) != 1 or targets is not None or workload not in batches.NORMALIZATIONS:
             raise ValueError("Batch normalization requires one module and a normalization workload")
         domain = "ordinary" if domain is None else domain
@@ -171,7 +187,7 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
     log = deque()
     with ExitStack() as stack:
         shared = build_evidence(paths[0].parent) if targets is not None else None
-        if research:
+        if research and not study:
             directory = paths[0].parent
             shared = build_evidence(directory, precision=True)
             log_file = directory / "compiler.log"
@@ -181,13 +197,20 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
                     line for line in log_file.read_text(errors="replace").splitlines()
                     if "precision.cpp:" in line and "vector" in line.lower()]
         for path, target, fmt in jobs:
-            evidence = shared if shared is not None else build_evidence(path.parent)
+            if study:
+                evidence = compiler_study.collect(path)
+            else:
+                evidence = shared if shared is not None else build_evidence(path.parent)
             profile = evidence["profile"]
             if not profile.get("effective") or not profile.get("compiler"):
                 raise ValueError(f"Missing build identity for {path}")
             if target and (profile["effective"] != "runtime-dispatch" or profile.get("backend") != "highway"):
                 raise ValueError("Explicit scans require a Highway runtime-dispatch build")
             variant = fmt or target or str(path)
+            if study:
+                variant = evidence["study"]["level"] + "-" + evidence["study"]["inline"]
+                if variant in variants:
+                    raise ValueError(f"Duplicate compiler variant {variant}")
             worker = stack.enter_context(Worker(path, timeout=timeout))
             selection = {}
             if batch_config:
@@ -229,6 +252,10 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
             invocation = Invocation(worker, variant, workload, passes, config, log, target)
             adapters.append(adapter_type(workload, variant, "item", config,
                                          invocation.action, invocation.check))
+        if study:
+            compiler_study.validate(variants)
+            if workload not in NORMS and len({v["study"]["inline"] for v in variants.values()}) > 1:
+                raise ValueError("Inlining comparisons require a specialized norm workload")
         if batch_config:
             del qualification
         report = compare_workloads(tuple(adapters), repetitions=repetitions,
@@ -250,6 +277,8 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
         evidence["input_range"] = domain
     if batch_config:
         evidence.update(batch_config=batch_config, skipped=skipped)
+    if study:
+        evidence["compiler_study"] = {"variant": study_variant}
     evidence["trial_counts"] = trial_counts(evidence)
     evidence["summary"] = None
     if evidence["complete"]:
@@ -267,6 +296,8 @@ def main():
                         help="one runtime-dispatch module: scalar plus guarded SIMD scan candidates")
     parser.add_argument("--workload", choices=(*WORKLOADS, *SHAPES), required=True)
     parser.add_argument("--input-range", dest="domain", choices=tuple(dict.fromkeys((*EXPONENTS, *RANGES, *batches.DOMAINS))))
+    parser.add_argument("--compiler-study", dest="study", action="store_true")
+    parser.add_argument("--study-variant", help="one precision label held fixed across compiler builds")
     parser.add_argument("--batch-format", choices=("fp32", "fp64"))
     parser.add_argument("--allocation", choices=("inclusive", "preallocated"))
     parser.add_argument("--seed", type=int)
@@ -288,7 +319,7 @@ def main():
         parser.error(f"Evidence file already exists: {output}")
     try:
         evidence = compare(**options)
-    except (ValueError, RequestError) as error:
+    except (ValueError, RequestError, OSError) as error:
         parser.error(str(error))
     if output:
         with output.open("x") as stream:

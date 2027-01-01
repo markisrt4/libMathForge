@@ -1,0 +1,107 @@
+"""Qualification of a single compiler variable across independent module builds."""
+
+import hashlib
+import re
+import shlex
+
+if __package__:
+    from .run import STUDY_UNITS, build_evidence
+else:
+    from run import STUDY_UNITS, build_evidence
+
+LEVELS = {"portable": "O2", "auto-vectorized": "O3"}
+MODES = ("default", "noinline", "forced")
+
+
+def collect(path):
+    directory = path.parent
+    evidence = build_evidence(directory, study=True)
+    meta = dict(line.split("=", 1) for line in (directory/"compiler-study.txt").read_text().splitlines())
+    module, assembly = (directory/"compiler-study.sha256").read_text().splitlines()
+    log = (directory/"compiler.log").read_bytes()
+    binary = path.read_bytes()
+    listing = (directory/"compiler-study.asm").read_bytes()
+    if (not listing or not log or hashlib.sha256(binary).hexdigest() != module
+            or hashlib.sha256(listing).hexdigest() != assembly):
+        raise ValueError(f"Missing or stale compiler artifacts for {path}")
+    lines = log.decode(errors="replace").splitlines()
+    meta.update(module_sha256=module, module_bytes=len(binary), assembly_sha256=assembly,
+                assembly_bytes=len(listing), log_sha256=hashlib.sha256(log).hexdigest(),
+                remarks=[line for line in lines if "precision.cpp:" in line and
+                         re.search("inlin|vectoriz|SLP", line, re.I)],
+                symbols=[line for line in listing.decode(errors="replace").splitlines()
+                         if line.endswith(">:") and ("norm_pass<" in line or "magnitude<" in line)])
+    evidence.update(module=str(path), study=meta)
+    return evidence
+
+
+def flags(unit, command, meta):
+    args = shlex.split(command)
+    levels = [arg for arg in args if arg.startswith("-O")]
+    if not levels or levels[-1] != "-"+meta["level"]:
+        raise ValueError(f"{unit} effective optimization differs from {meta['level']}")
+    for flag in ("-fno-fast-math", "-ffp-contract=off", "-fno-lto"):
+        if flag not in args:
+            raise ValueError(f"{unit} missing {flag}")
+    for arg in args:
+        if (arg in ("-Ofast", "-ffast-math", "-funsafe-math-optimizations", "-fassociative-math",
+                    "-freciprocal-math", "-ffinite-math-only", "-fno-signed-zeros", "-fapprox-func")
+                or arg.startswith(("-flto", "-mfma", "-mrecip", "-ffp-model=", "@"))
+                or (arg.startswith("-ffp-contract=") and arg != "-ffp-contract=off")):
+            raise ValueError(f"{unit} incompatible option {arg}")
+    if unit == "precision.cpp" and not any(
+            arg.startswith(("-Rpass", "-fopt-info")) and "inline" in arg for arg in args):
+        raise ValueError("Missing inlining diagnostics")
+    definitions = [arg for arg in args if arg.startswith("-DMF_STUDY_")]
+    wanted = ["-DMF_STUDY_"+meta["inline"].upper()+"=1"] if unit == "precision.cpp" else []
+    if definitions != wanted:
+        raise ValueError(f"{unit} inlining definition mismatch")
+    # CMake's Release optimization precedes the SDK's final level. Keep all
+    # other options except the study axis, its label and diagnostic switches.
+    return [arg for arg in args if not arg.startswith(("-O", "-DMF_STUDY_", "-Rpass",
+                                                       "-fopt-info", "-DMATHFORGE_SCAN_PROFILE="))]
+
+
+def validate(variants):
+    if len(variants) < 2:
+        raise ValueError("Expected independent study builds")
+    identities, pids, modules = {}, set(), set()
+    common = None
+    for label, row in variants.items():
+        meta, profile = row["study"], row["profile"]
+        level, mode = meta["level"], meta["inline"]
+        if (mode not in MODES or level not in LEVELS.values() or level != LEVELS.get(profile["effective"])
+                or profile["requested"] != profile["effective"] or profile["configuration"] != "Release"
+                or profile["backend"] != "portable" or not profile["provider"].startswith("ForgePlatform-")
+                or label != level+"-"+mode):
+            raise ValueError(f"{label} invalid study profile")
+        for field in ("compiler_sha256", "sources_sha256", "module_sha256", "assembly_sha256", "log_sha256"):
+            if not re.fullmatch("[0-9a-f]{64}", meta[field]):
+                raise ValueError(f"{label} invalid {field}")
+        for field in ("module_bytes", "assembly_bytes"):
+            if type(meta[field]) is not int or meta[field] <= 0:
+                raise ValueError(f"{label} invalid {field}")
+        native = row["native_identity"]
+        if (native["profile"] != profile["effective"]
+                or native["compiler"]+" "+native["compiler_version"] != profile["compiler"]):
+            raise ValueError(f"{label} loaded compiler identity mismatch")
+        commands = row["commands"]
+        if set(commands) != STUDY_UNITS:
+            raise ValueError("Missing compiler commands")
+        identity = ([profile[k] for k in ("compiler", "compiler_target", "target", "host", "mathforge", "provider")],
+                    [meta[k] for k in ("compiler_path", "compiler_sha256", "sources_sha256", "cmake", "generator")],
+                    {unit: flags(unit, cmd, meta) for unit, cmd in commands.items()})
+        if common is not None and common != identity:
+            raise ValueError(f"{label} differing compiler, platform, sources or unrelated flags")
+        common = identity
+        identities[level, mode] = label
+        modules.add(row["module"])
+        pids.add(row["pid"])
+    if len(pids) != len(variants) or len(modules) != len(variants):
+        raise ValueError("Expected isolated compiler workers and distinct modules")
+    levels, modes = zip(*identities)
+    if len(set(modes)) == 1:
+        return identities["O2", modes[0]]
+    if len(set(levels)) != 1 or "default" not in modes:
+        raise ValueError("Change only one compiler variable and include the default baseline")
+    return identities[levels[0], "default"]

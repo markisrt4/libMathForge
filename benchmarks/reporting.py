@@ -5,7 +5,7 @@ from pathlib import Path
 from statistics import median
 
 if __package__:
-    from . import batch_normalization as batches
+    from . import batch_normalization as batches, compiler_study
     from .precision import NORMS, RANGES, routing, variants as precision_variants
     from .precision import EXPONENTS, FORMATS, PERIOD, SHAPES, consistent, errors, exponent, fixture, oracle
     from .deployment import reconcile_group
@@ -13,6 +13,7 @@ if __package__:
     from .worker_client import valid_batch
 else:
     import batch_normalization as batches
+    import compiler_study
     from precision import NORMS, RANGES, routing, variants as precision_variants
     from precision import EXPONENTS, FORMATS, PERIOD, SHAPES, consistent, errors, exponent, fixture, oracle
     from deployment import reconcile_group
@@ -106,18 +107,22 @@ LEGACY_ERRORS = {"components", "nonfinite", "max_absolute", "max_absolute_decima
 def precision_baseline(report, replay=None):
     variants = report["variants"]
     name, domain, n = report["workload"], report["input_range"], report["size"]
+    study = report.get("compiler_study")
     legacy = precision_variants(name, legacy=True)
     plan = legacy if set(variants) == set(legacy) else precision_variants(name)
+    if study:
+        selected = precision_variants(name)[study["variant"]]
+        plan = dict.fromkeys(variants, selected)
     require(set(variants) == set(plan) and (domain in EXPONENTS or (name in NORMS and domain in RANGES)),
             "Invalid precision comparison")
-    baseline = variants["fp64"]
-    historical = set(baseline["precision"]["errors"]) == LEGACY_ERRORS
+    baseline = next(iter(variants.values())) if study else variants["fp64"]
+    historical = not study and set(baseline["precision"]["errors"]) == LEGACY_ERRORS
     width, components = SHAPES[name]
     pids = set()
     for label, variant in variants.items():
         fmt, method = plan[label]
         pids.add(count(variant["pid"], 1))
-        require(all(variant[k] == baseline[k] for k in ("profile", "module", "commands"))
+        require((study or all(variant[k] == baseline[k] for k in ("profile", "module", "commands")))
                 and variant["commands"]["precision.cpp"] and variant["module"]
                 and variant["scan_selection"] is None and "requested" not in variant
                 and (variant["backend"], variant["isa"]) == execution_labels(name, None),
@@ -246,7 +251,25 @@ def _summarize(report):
     variants = report["variants"]
     research = workload in SHAPES
     replay = {}
-    if "batch_config" in report:
+    study = "compiler_study" in report
+    require(study == any("study" in v for v in variants.values()), "Missing compiler study identity")
+    if study:
+        require("batch_config" not in report and set(report["compiler_study"]) == {"variant"},
+                "Invalid study selection")
+        baseline = compiler_study.validate(variants)
+        if len({v["study"]["inline"] for v in variants.values()}) > 1:
+            require(workload in NORMS, "Inlining comparisons require a specialized norm workload")
+        if research:
+            precision_baseline(report, replay)
+            observed = variants[baseline]["precision"]["observed"]
+            require(all(v["precision"]["observed"] == observed for v in variants.values()),
+                    "Compiler variants disagree on precision outputs")
+        else:
+            require(report["compiler_study"]["variant"] is None and all(
+                v["scan_selection"] == {"backend": "portable", "isa": "scalar"} and
+                (v["backend"], v["isa"]) == execution_labels(workload, v["scan_selection"])
+                for v in variants.values()), "Different native study selections")
+    elif "batch_config" in report:
         batches.validate(report)
     else:
         baseline = precision_baseline(report, replay) if research else identity(variants, workload)
@@ -268,7 +291,7 @@ def _summarize(report):
         return batch_summary(report, samples, counts)
     reference = median(sample[0] for sample in samples[baseline])
     summary = {}
-    associations = ([{} for _ in variants] if research else
+    associations = ([{} for _ in variants] if research and not study else
                     reconcile_group((report.get("python_identity"), v) for v in variants.values()))
     for (name, rows), deployment in zip(samples.items(), associations, strict=True):
         native, trip, overhead = zip(*rows)
@@ -285,15 +308,23 @@ def _summarize(report):
             "median_round_trip_items_per_second": median(trip),
             "median_overhead_ns": median(overhead),
         }
+        if study:
+            meta = variant["study"]
+            require(deployment["identity_status"] not in ("deployment_mismatch", "build_mismatch"),
+                    "Compiler deployment mismatch")
+            summary[name].update(level=meta["level"], inline=meta["inline"], module_bytes=meta["module_bytes"])
         if research:
             probe = variant["precision"]
             summary[name].update({k: probe[k] for k in ("format", "range", "scale_exponent", "buffer_bytes")})
             summary[name]["errors"] = replay[name]
             if workload in NORMS:
-                robust = median(sample[0] for sample in samples[probe["format"]])
-                summary[name].update(method=probe["method"], routing=probe.get("routing"),
-                                     speedup_vs_robust=positive(center / robust))
+                summary[name].update(method=probe["method"], routing=probe.get("routing"))
+                if not study:
+                    robust = median(sample[0] for sample in samples[probe["format"]])
+                    summary[name]["speedup_vs_robust"] = positive(center / robust)
             summary[name]["relative_mad"] = summary[name]["native_mad_items_per_second"] / center
+    if study:
+        return {"compiler_baseline": baseline, "variants": summary}
     return {("precision_baseline" if research else "portable_baseline"): baseline, "variants": summary}
 
 
@@ -342,7 +373,7 @@ def concise(report, summary):
         result["trial_counts"] = report["trial_counts"]
         result["error"] = report.get("qualification_error", "Incomplete comparison")
         return result
-    if "batch_config" in report:
+    if "batch_config" in report or "compiler_study" in report:
         return {**result, **summary}
     fields = ("requested", "backend", "isa", "accepted", "rejected", "median_native_items_per_second",
               "native_speedup", "identity_status", "identity_eligible")

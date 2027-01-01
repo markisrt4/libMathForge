@@ -26,9 +26,27 @@ function(mathforge_compiler_study)
             target_compile_options(mathforge_precision PRIVATE "-${kind}=inline|loop-vectorize|slp-vectorizer")
         endforeach()
     endif()
+    if(MATHFORGE_PROFILE STREQUAL "portable")
+        set(level O2)
+    else()
+        set(level O3)
+    endif()
+    file(GLOB_RECURSE inputs CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}"
+        "include/*.hpp" "src/*.cpp" "src/*.hpp" "benchmarks/*.cpp" "benchmarks/*.hpp"
+        "cmake/*.cmake")
+    list(APPEND inputs CMakeLists.txt)
+    foreach(input IN LISTS inputs)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/${input}")
+        file(SHA256 "${PROJECT_SOURCE_DIR}/${input}" hash)
+        string(APPEND manifest "${input}=${hash}
+")
+    endforeach()
+    string(SHA256 sources "${manifest}")
     file(SHA256 "${CMAKE_CXX_COMPILER}" compiler_hash)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/compiler-study.txt" CONTENT
 "inline=${MATHFORGE_BENCH_INLINE}
+level=${level}
+sources_sha256=${sources}
 compiler_path=${CMAKE_CXX_COMPILER}
 compiler_sha256=${compiler_hash}
 cmake=${CMAKE_VERSION}

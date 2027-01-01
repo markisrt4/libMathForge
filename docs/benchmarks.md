@@ -694,3 +694,6 @@ do not establish statistical significance or a universal ISA preference.
 Raspberry Pi 4 measurements, SME kernel acceleration and intelligent
 per-kernel dispatch remain deferred. Production dispatch is unchanged.
 Native SDK and Python release qualification are separate gates.
+
+See [compiler qualification](compiler-qualification.md) for the opt-in
+O2/O3 and normalization helper inlining comparisons and offline replay.

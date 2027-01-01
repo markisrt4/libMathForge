@@ -1,6 +1,9 @@
 """Synthetic reports only. No clocks or platform packages required."""
 
 import copy
+import json
+import compiler_study
+import precision
 import unittest
 
 from compare import compare, summarize
@@ -113,6 +116,82 @@ class SchemaTwoTest(unittest.TestCase):
                           "warmups": [timing(2)], "measured": timing(ns)}
                 self.report["attempts"].append({"attempt": len(self.report["attempts"]) + 1,
                                                 "controller": controller, "worker": worker})
+
+    def compiler_report(self, modes=("default", "default"), levels=("O2", "O3")):
+        report = self.report
+        report["compiler_study"] = {"variant": None}
+        report["workload"] = "quaternion_compose"
+        self.add_identity()
+        builds = report["variants"]
+        report["variants"] = {}
+        for pid, (old, level, mode) in enumerate(zip(builds, levels, modes, strict=True), 1):
+            label = level+"-"+mode
+            row = builds[old]
+            profile = "portable" if level == "O2" else "auto-vectorized"
+            row["profile"].update(requested=profile, effective=profile, host="Linux/aarch64",
+                                  backend="portable", provider="ForgePlatform-0.4.2", highway="disabled")
+            row["native_identity"].update(profile=profile, highway_version="")
+            row.update(module=label+".so", pid=pid, backend="compiler", isa="compiler-baseline",
+                       scan_selection={"backend": "portable", "isa": "scalar"})
+            row["study"] = dict.fromkeys(("compiler_sha256", "sources_sha256", "module_sha256",
+                                          "assembly_sha256", "log_sha256"), "a"*64)
+            row["study"].update(level=level, inline=mode, compiler_path="cc", cmake="3.30",
+                                generator="Ninja", module_bytes=500, assembly_bytes=800)
+            command = f"cc -O3 -fno-fast-math -ffp-contract=off -fno-lto -{level}"
+            row["commands"] = dict.fromkeys(compiler_study.STUDY_UNITS, command)
+            row["commands"]["precision.cpp"] += f" -DMF_STUDY_{mode.upper()}=1 -Rpass=inline"
+            report["variants"][label] = row
+            for attempt in report["attempts"]:
+                controller = attempt["controller"]
+                if controller["variant"] == old:
+                    controller.update(variant=label, workload=report["workload"])
+                    controller["measurement"]["name"] = label
+                    attempt["worker"]["variant"] = label
+        return json.loads(json.dumps(report, allow_nan=False))
+
+    def test_level_replay(self):
+        report = self.compiler_report()
+        result = summarize(report)
+        self.assertEqual(result["compiler_baseline"], "O2-default")
+        self.assertEqual(result["variants"]["O3-default"]["native_speedup"], 2)
+        for option in ("-Ofast", "-ffast-math", "-ffp-contract=fast", "-freciprocal-math",
+                       "-O2", "-march=native"):
+            changed = copy.deepcopy(report)
+            changed["variants"]["O3-default"]["commands"]["precision.cpp"] += " "+option
+            with self.subTest(option=option), self.assertRaises(ValueError):
+                summarize(changed)
+
+    def test_inline_axis(self):
+        report = self.compiler_report(("default", "forced"), ("O3", "O3"))
+        self.assertEqual(compiler_study.validate(report["variants"]), "O3-default")
+        with self.assertRaisesRegex(ValueError, "norm workload"):
+            summarize(report)
+
+    def test_fixed_precision_inline_replay(self):
+        report = self.compiler_report(("default", "noinline"), ("O2", "O2"))
+        name = "range_magnitude"
+        report.update(workload=name, input_range="ordinary", compiler_study={"variant": "fp64"})
+        for attempt in report["attempts"]:
+            attempt["controller"]["workload"] = name
+        seed = precision.fixture(3, "ordinary", "d")
+        refs = precision.oracle(name, seed, report["size"], 180)
+        observed = list(map(float, refs))
+        for row in report["variants"].values():
+            row.update(scan_selection=None, precision={
+                "format": "fp64", "method": "robust", "range": "ordinary",
+                "fixture_period": precision.PERIOD, "buffer_bytes": report["size"]*4*8,
+                "scale_exponent": 0, "observed": observed,
+                "errors": precision.errors(observed, refs, "d")})
+        result = summarize(report)
+        self.assertEqual(result["compiler_baseline"], "O2-default")
+        self.assertEqual(result["variants"]["O2-noinline"]["errors"]["max_ulp"], 0)
+        report["variants"]["O2-noinline"]["precision"]["method"] = "scaled"
+        with self.assertRaisesRegex(ValueError, "algorithm"):
+            summarize(report)
+
+    def test_mixed_compiler_axes(self):
+        with self.assertRaisesRegex(ValueError, "one compiler variable"):
+            summarize(self.compiler_report(("default", "noinline")))
 
     def test_conversion_directions_cannot_be_mixed(self):
         for variant in self.report["variants"].values():
