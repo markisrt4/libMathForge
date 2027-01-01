@@ -114,6 +114,19 @@ class SchemaTwoTest(unittest.TestCase):
                 self.report["attempts"].append({"attempt": len(self.report["attempts"]) + 1,
                                                 "controller": controller, "worker": worker})
 
+    def test_conversion_directions_cannot_be_mixed(self):
+        for variant in self.report["variants"].values():
+            variant.update(backend="compiler", isa="compiler-baseline")
+        for name in ("geodetic_to_ecef", "ecef_to_geodetic"):
+            self.report["workload"] = name
+            for attempt in self.report["attempts"]:
+                attempt["controller"]["workload"] = name
+            result = summarize(self.report)
+            self.assertEqual(result["variants"]["portable"]["accepted"], 3)
+        self.report["attempts"][0]["controller"]["workload"] = "geodetic_to_ecef"
+        with self.assertRaisesRegex(ValueError, "Different workload"):
+            summarize(self.report)
+
     def add_identity(self):
         observer = {"state": "complete", "fingerprint": "deployment-A"}
         self.report["python_identity"] = observer

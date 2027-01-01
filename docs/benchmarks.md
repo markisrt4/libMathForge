@@ -48,7 +48,7 @@ with the target packages and transfer those three files together.
 
 ## Work and parity
 
-Each pass processes N items derived from a seeded shuffle of 1 through N, with N in
+Except for the fixed ECEF table, each pass processes N items derived from a seeded shuffle of 1 through N, with N in
 1..1048576. Allocation and shuffle occur before timing. Each timed call
 includes one Python-to-native transition for the entire batch. Throughput
 counts input items, including for operations returning a single summary.
@@ -66,9 +66,11 @@ counts input items, including for operations returning a single summary.
 | covariance_rotation | Rotate a symmetric positive definite covariance | Check C′(Rv) = R(Cv) on each basis vector |
 | frame_transform | Transform ECEF vectors to NED at varied origins | Convert back through ENU to ECEF |
 | segment_distance | Distance to a closed minor arc on the mean Earth sphere | Angular distance to the equator or nearer endpoint |
+| geodetic_to_ecef | WGS84 latitude, longitude and ellipsoidal height to ECEF | Fixed Cartesian components in meters |
+| ecef_to_geodetic | ECEF to WGS84 coordinates | Fixed angles, height and altitude reference |
 
 Rotation, covariance application and Mercator include input mapping and output stores. Floating comparisons
-use absolute error at most 1e-12 on these fixtures. Any failed reference
+use absolute error at most 1e-12 except for ECEF distances described below. Any failed reference
 aborts collection. Parity here complements the existing edge-case tests.
 For untimed regression use the same driver with --check --all-targets
 --sizes 1 7 100 257. With BUILD_TESTING enabled, GTest installed and Python
@@ -84,7 +86,7 @@ worker paths use the same native batch entry point. These workloads use
 `compiler` / `compiler-baseline` labels even in a dispatch build. Explicit
 scan targets do not apply.
 
-Preparation creates up to 1,024 fixtures from the shuffled sample sequence.
+For indices 5–10 preparation creates up to 1,024 fixtures from the shuffled sample sequence.
 Each pass cycles through these fixtures for exactly N operations. Large N
 therefore increases work without growing the geometric working set beyond
 that limit. Allocation, quaternion construction, covariance validation for
@@ -108,7 +110,8 @@ the existing scheduler. Keep raw attempts for offline validation.
 
 ```bash
 for workload in quaternion_compose slerp_general slerp_near_parallel \
-                covariance_rotation frame_transform segment_distance; do
+                covariance_rotation frame_transform segment_distance \
+                geodetic_to_ecef ecef_to_geodetic; do
     python3 benchmarks/comparative.py "$work/portable/mathforge_bench.so" \
         "$work/auto-vectorized/mathforge_bench.so" --workload "$workload" \
         --size 4097 --passes 8 --warmups 3 --repetitions 7 \
@@ -123,9 +126,65 @@ For the native comparison regression, configure with `BUILD_TESTING=ON`,
 builds portable and auto-vectorized modules independently and validates
 every registered workload without performance thresholds.
 
+## WGS84 conversions (MF-O04g)
+
+Indices 11 and 12 time one forward or inverse conversion per item. Both
+cycle through the same [16 fixed pairs](../benchmarks/ecef_workloads.hpp)
+in order. Choose a multiple of 16 for equal representation. Equatorial,
+exact and near-polar, northern and southern mid-latitude cases include
+heights from −430 m to 35,786,000 m. Increasing N repeats the table.
+The common geometric pass consumes the results outside the production
+routine, within the timed loop. No coordinate generation is timed.
+
+The independent reference uses reduced latitude. For geodetic latitude φ,
+longitude λ and height h, take a = 6378137 m, b = a(1 − 1/298.257223563)
+and β = atan2(b sin φ, a cos φ). The reference cylindrical radius is
+a cos β + h cos φ and Z is b sin β + h sin φ. Project the radius using
+cos λ and sin λ for X and Y. Exact poles use X = Y = 0 and longitude zero.
+Parity checks every pair in both directions even for N below 16. Absolute
+limits are 1e-6 m per Cartesian component and height, and 1e-12 radians
+per angle. The inverse must return an ellipsoidal altitude.
+
+### Comparing MF-O04d revisions
+
+From this checkout, export the same benchmark tree over two fresh source
+trees. The production revisions immediately before and after MF-O04d are
+`25a3799` and `587ed90`. Set SDK to the installed Forge Platform prefix.
+
+```bash
+set -euo pipefail
+work=$(mktemp -d)
+git rev-parse HEAD:benchmarks > "$work/benchmark-tree"
+for rev in 25a3799 587ed90; do
+    src="$work/$rev"
+    mkdir "$src"
+    git archive "$rev" | tar -x -C "$src"
+    git archive HEAD benchmarks | tar -x -C "$src"
+    git rev-parse "$rev" > "$src/revision"
+    for profile in portable auto-vectorized; do
+        build="$src/$profile"
+        cmake -S "$src" -B "$build" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$SDK" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DMATHFORGE_BUILD_BENCHMARKS=ON -DBUILD_TESTING=OFF \
+            -DMATHFORGE_PLATFORM=ON -DMATHFORGE_HIGHWAY=OFF -DMATHFORGE_PROFILE="$profile"
+        cmake --build "$build" --target mathforge_bench --parallel 2
+        python3 benchmarks/run.py "$build/mathforge_bench.so" --check --sizes 15 16 17 4096
+    done
+    for name in geodetic_to_ecef ecef_to_geodetic; do
+        python3 benchmarks/comparative.py "$src/portable/mathforge_bench.so" \
+            "$src/auto-vectorized/mathforge_bench.so" --workload "$name" --size 4096 \
+            --output "$src/$name.json" --summary-only
+    done
+done
+```
+
+Compare median native rates and dispersion for the same direction and
+profile across revisions. The reported speedup compares profiles within
+one revision. Alternate revision order across runs and retain both reports.
+
 ## Read the evidence
 
-Default selection measures all eleven jobs. The standalone `--all-targets`
+Default selection measures all thirteen jobs. The standalone `--all-targets`
 option also probes the native module's guarded candidates. Only the scan
 batch executes an explicit scan request. Summary calls the production
 algorithm, whose validation uses automatic selection. A standalone

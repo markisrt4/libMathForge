@@ -232,7 +232,7 @@ class LifecycleTest(unittest.TestCase):
 
     def test_geometric_fixture_wrap_and_reprepare(self):
         with Worker(MODULE) as client:
-            for size in (1025, 1, 1024):
+            for size in (1025, 1, 1024, 15, 16, 17):
                 client.prepare(size)
                 self.assertTrue(client.parity())
                 for name in GEOMETRIC:
