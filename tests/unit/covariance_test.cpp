@@ -17,12 +17,14 @@ TEST(Statistics, PositiveSemidefinite) {
 }
 
 TEST(Statistics, ApplyAndRotate) {
-    const Covariance3 c{4, 9, 16, 1, 0, 0};
-    EXPECT_DOUBLE_EQ(c.apply({1, 2, 3}).x, 6);
+    const Covariance3 c{4, 9, 16, 1, 2, 3};
+    EXPECT_DOUBLE_EQ(c.apply({1, 2, 3}).x, 12);
     const auto rotated = c.rotate(Quaternion::from_euler(0, 0, half_pi));
     EXPECT_NEAR(rotated.xx(), 9, 1e-12);
     EXPECT_NEAR(rotated.yy(), 4, 1e-12);
     EXPECT_NEAR(rotated.xy(), -1, 1e-12);
+    EXPECT_NEAR(rotated.xz(), -3, 1e-12);
+    EXPECT_NEAR(rotated.yz(), 2, 1e-12);
     EXPECT_NEAR(rotated.zz(), 16, 1e-12);
 }
 
