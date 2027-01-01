@@ -23,7 +23,7 @@ def scan_request(target):
 
 SCANNING = ("scan", "summary")
 GEOMETRIC = ("quaternion_compose", "slerp_general", "slerp_near_parallel",
-             "covariance_rotation", "frame_transform", "segment_distance")
+             "covariance_rotation", "frame_transform", "segment_distance", "geodetic_to_ecef", "ecef_to_geodetic")
 WORKLOADS = (*SCANNING, "rotation", "covariance", "mercator", *GEOMETRIC)
 MAX_SIZE = 1048576
 MAX_PASSES = 65536

@@ -46,7 +46,7 @@ class ProtocolTest(unittest.TestCase):
     def test_workload_indices_and_units(self):
         names = ("scan", "summary", "rotation", "covariance", "mercator", "quaternion_compose",
                  "slerp_general", "slerp_near_parallel", "covariance_rotation", "frame_transform",
-                 "segment_distance")
+                 "segment_distance", "geodetic_to_ecef", "ecef_to_geodetic")
         self.assertEqual(WORKLOADS, names)
         self.ready()
         for index, name in enumerate(names):

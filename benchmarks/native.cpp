@@ -1,4 +1,5 @@
 // Single-threaded, build-only ABI for the Forge Platform measurement driver.
+#include "ecef_workloads.hpp"
 #include "geometry_workloads.hpp"
 #include "scan_selector.hpp"
 #ifdef MATHFORGE_SCAN_COMPILER
@@ -27,11 +28,15 @@ const Quaternion rotation{1, 0, 0, 1};
 const Covariance3 covariance{2, 3, 4, 1, 0, 0};
 volatile double sink;
 
-template <auto operation> bool geometric_pass() noexcept {
+const bench::Fixture& fixture_at(std::size_t i) {
+    return bench::fixtures[i % bench::capacity];
+}
+
+template <auto operation, auto input_at = fixture_at> bool geometric_pass() noexcept {
     try {
         double total = 0;
         for (std::size_t i = 0; i < samples.size(); ++i) {
-            total += bench::checksum(operation(bench::fixtures[i % bench::capacity]));
+            total += bench::checksum(operation(input_at(i)));
         }
         sink = total;
         return std::isfinite(total);
@@ -256,7 +261,7 @@ extern "C" bool mf_parity() noexcept {
                 return false;
             }
         }
-        return bench::parity(near);
+        return bench::parity(near) && bench::coordinate_parity(near);
     } catch (...) {
         return false;
     }
@@ -269,7 +274,9 @@ extern "C" bool mf_batch(std::size_t index, std::size_t passes) {
         mf_scan, mf_summary, mf_rotation, mf_covariance, mf_mercator,
         geometric_pass<bench::compose>, geometric_pass<bench::slerp>,
         geometric_pass<bench::slerp_near>, geometric_pass<bench::rotate_covariance>,
-        geometric_pass<bench::transform>, geometric_pass<bench::segment>};
+        geometric_pass<bench::transform>, geometric_pass<bench::segment>,
+        geometric_pass<bench::forward, bench::coordinate_at>,
+        geometric_pass<bench::inverse, bench::coordinate_at>};
     if (index >= std::size(actions) || passes == 0) {
         return false;
     }
