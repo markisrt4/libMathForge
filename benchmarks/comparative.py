@@ -9,13 +9,13 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 if __package__:
-    from .precision import EXPONENTS, FORMATS, SHAPES
+    from .precision import EXPONENTS, NORMS, RANGES, SHAPES, variants as precision_variants
     from .deployment import python_identity
     from .reporting import PLATFORM_VERSION, concise, summarize, trial_counts
     from .run import MAX_PASSES, MAX_SIZE, SCAN_TARGETS, WORKLOADS, build_evidence, execution_labels, scan_request
     from .worker_client import RequestError, Worker, WorkerError
 else:
-    from precision import EXPONENTS, FORMATS, SHAPES
+    from precision import EXPONENTS, NORMS, RANGES, SHAPES, variants as precision_variants
     from deployment import python_identity
     from reporting import PLATFORM_VERSION, concise, summarize, trial_counts
     from run import MAX_PASSES, MAX_SIZE, SCAN_TARGETS, WORKLOADS, build_evidence, execution_labels, scan_request
@@ -126,9 +126,10 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
         raise ValueError("Input ranges apply only to precision workloads")
     if research:
         domain = "ordinary" if domain is None else domain
-        if len(paths) != 1 or targets is not None or domain not in EXPONENTS:
+        valid = domain in EXPONENTS or (workload in NORMS and domain in RANGES)
+        if len(paths) != 1 or targets is not None or not valid:
             raise ValueError("Precision comparison requires one module, a valid range and no scan targets")
-        jobs = [(paths[0], None, fmt) for fmt in FORMATS]
+        jobs = [(paths[0], None, fmt) for fmt in precision_variants(workload)]
     elif targets is None:
         if len(paths) < 2 or len(set(paths)) != len(paths):
             raise ValueError("Supply at least two distinct module paths")
@@ -236,7 +237,7 @@ def main():
     parser.add_argument("--targets", choices=tuple(SCAN_TARGETS), nargs="+",
                         help="one runtime-dispatch module: scalar plus guarded SIMD scan candidates")
     parser.add_argument("--workload", choices=(*WORKLOADS, *SHAPES), required=True)
-    parser.add_argument("--input-range", dest="domain", choices=tuple(EXPONENTS))
+    parser.add_argument("--input-range", dest="domain", choices=(*EXPONENTS, *RANGES))
     parser.add_argument("--size", type=int, required=True)
     parser.add_argument("--passes", type=int, default=8)
     parser.add_argument("--warmups", type=int, default=3)

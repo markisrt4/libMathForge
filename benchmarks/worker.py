@@ -8,11 +8,11 @@ from pathlib import Path
 from time import monotonic_ns
 
 if __package__:
-    from .precision import EXPONENTS, FORMATS, SHAPES, Experiment
+    from .precision import EXPONENTS, NORMS, RANGES, SHAPES, Experiment, variants
     from .deployment import native_identity, unavailable
     from .run import MAX_PASSES, MAX_SIZE, WORKLOADS, load_module, scan_request
 else:
-    from precision import EXPONENTS, FORMATS, SHAPES, Experiment
+    from precision import EXPONENTS, NORMS, RANGES, SHAPES, Experiment, variants
     from deployment import native_identity, unavailable
     from run import MAX_PASSES, MAX_SIZE, WORKLOADS, load_module, scan_request
 
@@ -87,7 +87,9 @@ class Session:
             if "precision" in args:
                 require(args.keys() == {"size", "precision", "workload", "domain"}
                         and all(isinstance(args[k], str) for k in ("precision", "workload", "domain"))
-                        and args["precision"] in FORMATS and args["domain"] in EXPONENTS
+                        and args["precision"] in variants(args["workload"])
+                        and (args["domain"] in EXPONENTS or
+                             (args["workload"] in NORMS and args["domain"] in RANGES))
                         and args["workload"] in SHAPES, "invalid precision request")
                 self.experiment = Experiment(self.module, args["workload"], args["domain"],
                                              args["precision"], size)

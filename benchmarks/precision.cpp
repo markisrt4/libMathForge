@@ -87,11 +87,101 @@ template <class T, Size op> void pass(const T* in, T* out, Size n) {
     }
 }
 
+// Leave headroom for four squares. Every nonzero square must be normal.
+template <class T, Size width> bool direct_safe(const T* v) {
+    constexpr T low = std::numeric_limits<T>::digits == 24 ? 0x1p-63 : 0x1p-511;
+    constexpr T high = std::numeric_limits<T>::digits == 24 ? 0x1p62 : 0x1p510;
+    bool nonzero = false;
+    for (Size k = 0; k < width; ++k) {
+        const T a = std::abs(v[k]);
+        if (a != 0) {
+            if (!(a >= low && a <= high)) {
+                return false;
+            }
+            nonzero = true;
+        }
+    }
+    return nonzero;
+}
+
+template <class T, Size width> T robust(const T* v) {
+    if constexpr (width == 3) {
+        return std::hypot(v[0], v[1], v[2]);
+    } else {
+        return std::hypot(std::hypot(v[0], v[1]), std::hypot(v[2], v[3]));
+    }
+}
+
+enum class Method { robust, scaled, guarded };
+
+template <class T, Size width, Method method> T magnitude(const T* v) {
+    if constexpr (method == Method::robust) {
+        return robust<T, width>(v);
+    } else if constexpr (method == Method::guarded) {
+        if (!direct_safe<T, width>(v)) {
+            return robust<T, width>(v);
+        }
+        T sum = v[0] * v[0];
+        for (Size k = 1; k < width; ++k) {
+            sum += v[k] * v[k];
+        }
+        return std::sqrt(sum);
+    } else {
+        T scale = 0;
+        for (Size k = 0; k < width; ++k) {
+            if (!std::isfinite(v[k])) {
+                return robust<T, width>(v);
+            }
+            scale = std::max(scale, std::abs(v[k]));
+        }
+        if (scale == 0) {
+            return 0;
+        }
+        T sum = 0;
+        for (Size k = 0; k < width; ++k) {
+            const T ratio = v[k] / scale;
+            sum += ratio * ratio;
+        }
+        return scale * std::sqrt(sum);
+    }
+}
+
+template <class T, Size width, Method method, bool normalize = true>
+void norm_pass(const T* in, T* out, Size n) {
+    for (Size i = 0; i < n; ++i) {
+        const T* v = in + i * width;
+        const T length = magnitude<T, width, method>(v);
+        if constexpr (normalize) {
+            const bool valid = length > 0 && std::isfinite(length);
+            for (Size k = 0; k < width; ++k) {
+                out[i * width + k] = valid ? v[k] / length : std::numeric_limits<T>::quiet_NaN();
+            }
+        } else {
+            out[i] = length;
+        }
+    }
+}
+
+template <class T, Size width> Size direct_count(const void* input, Size n) {
+    Size count = 0;
+    for (Size i = 0; i < n; ++i) {
+        count += direct_safe<T, width>(static_cast<const T*>(input) + i * width);
+    }
+    return count;
+}
+
 template <class T> void repeat(Size op, const void* in, void* out, Size n, Size passes) {
     // The caller observes the output buffer. Keep repeated passes opaque to the optimizer.
     using Kernel = void (*)(const T*, T*, Size);
-    static constexpr Kernel kernels[] = {pass<T, 0>, pass<T, 1>, pass<T, 2>, pass<T, 3>, pass<T, 4>,
-                                         pass<T, 5>, pass<T, 6>, pass<T, 7>, pass<T, 8>, pass<T, 9>};
+    static constexpr Kernel kernels[] = {
+        pass<T, 0>, pass<T, 1>, pass<T, 2>, pass<T, 3>, pass<T, 4>,
+        pass<T, 5>, pass<T, 6>, pass<T, 7>, pass<T, 8>, pass<T, 9>,
+        norm_pass<T, 3, Method::robust, false>, norm_pass<T, 3, Method::scaled, false>,
+        norm_pass<T, 3, Method::guarded, false>,
+        norm_pass<T, 3, Method::robust>, norm_pass<T, 3, Method::scaled>,
+        norm_pass<T, 3, Method::guarded>,
+        norm_pass<T, 4, Method::robust>, norm_pass<T, 4, Method::scaled>,
+        norm_pass<T, 4, Method::guarded>};
     volatile Kernel invoke = kernels[op];
     for (Size i = 0; i < passes; ++i) {
         invoke(static_cast<const T*>(in), static_cast<T*>(out), n);
@@ -100,11 +190,18 @@ template <class T> void repeat(Size op, const void* in, void* out, Size n, Size 
 } // namespace
 
 extern "C" bool mf_precision(Size op, Size bytes, const void* in, void* out, Size n, Size passes) {
-    if (op >= 10 || !in || !out || !n || !passes || (bytes != 4 && bytes != 8)) {
+    if (op >= 19 || !in || !out || !n || !passes || (bytes != 4 && bytes != 8)) {
         return false;
     }
     (bytes == 4 ? repeat<float> : repeat<double>)(op, in, out, n, passes);
     return true;
+}
+
+extern "C" Size mf_direct_count(Size bytes, Size width, const void* input, Size n) {
+    if (width == 3) {
+        return (bytes == 4 ? direct_count<float, 3> : direct_count<double, 3>)(input, n);
+    }
+    return (bytes == 4 ? direct_count<float, 4> : direct_count<double, 4>)(input, n);
 }
 
 extern "C" void mf_precision_limits(int* values) {

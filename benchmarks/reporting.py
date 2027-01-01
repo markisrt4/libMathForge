@@ -5,11 +5,13 @@ from pathlib import Path
 from statistics import median
 
 if __package__:
+    from .precision import NORMS, RANGES, routing, variants as precision_variants
     from .precision import EXPONENTS, FORMATS, PERIOD, SHAPES, consistent, errors, exponent, fixture, oracle
     from .deployment import reconcile_group
     from .run import MAX_PASSES, MAX_SIZE, WORKLOADS, execution_labels, scan_request
     from .worker_client import valid_batch
 else:
+    from precision import NORMS, RANGES, routing, variants as precision_variants
     from precision import EXPONENTS, FORMATS, PERIOD, SHAPES, consistent, errors, exponent, fixture, oracle
     from deployment import reconcile_group
     from run import MAX_PASSES, MAX_SIZE, WORKLOADS, execution_labels, scan_request
@@ -97,11 +99,14 @@ def explicit_scan(variants, workload):
 def precision_baseline(report):
     variants = report["variants"]
     name, domain, n = report["workload"], report["input_range"], report["size"]
-    require(set(variants) == set(FORMATS) and domain in EXPONENTS, "Invalid precision comparison")
+    plan = precision_variants(name)
+    require(set(variants) == set(plan) and (domain in EXPONENTS or (name in NORMS and domain in RANGES)),
+            "Invalid precision comparison")
     baseline = variants["fp64"]
     width, components = SHAPES[name]
     pids = set()
-    for fmt, variant in variants.items():
+    for label, variant in variants.items():
+        fmt, method = plan[label]
         pids.add(count(variant["pid"], 1))
         require(all(variant[k] == baseline[k] for k in ("profile", "module", "commands"))
                 and variant["commands"]["precision.cpp"] and variant["module"]
@@ -114,14 +119,18 @@ def precision_baseline(report):
                 and probe["buffer_bytes"] == elements * (4 if fmt == "fp32" else 8),
                 "Mismatched precision fixture")
         require(probe["scale_exponent"] == exponent(domain, FORMATS[fmt]), "Invalid input scale")
-        expected = oracle(name, fixture(width, domain, FORMATS[fmt]), n, 180)
+        seed = fixture(width, domain, FORMATS[fmt])
+        paths = routing(seed, width, FORMATS[fmt], n) if method == "guarded" else None
+        require(probe.get("method") == method and probe.get("routing") == paths,
+                "Invalid algorithm or range utilization")
+        expected = oracle(name, seed, n, 180)
         values = probe["observed"]
         require(len(values) == len(expected) and all(type(v) is float and math.isfinite(v) for v in values),
                 "Missing finite precision observations")
         metrics = errors(values, expected, FORMATS[fmt])
-        require(probe["errors"] == metrics and consistent(name, domain, FORMATS[fmt], n, metrics),
+        require(probe["errors"] == metrics and consistent(name, domain, FORMATS[fmt], n, metrics, values, expected),
                 "Invalid precision errors")
-    require(len(pids) == 2, "Expected separate precision workers")
+    require(len(pids) == len(plan), "Expected separate precision workers")
     return "fp64"
 
 
@@ -254,6 +263,10 @@ def _summarize(report):
         if research:
             probe = variant["precision"]
             summary[name].update({k: probe[k] for k in ("format", "range", "scale_exponent", "buffer_bytes", "errors")})
+            if workload in NORMS:
+                robust = median(sample[0] for sample in samples[probe["format"]])
+                summary[name].update(method=probe["method"], routing=probe.get("routing"),
+                                     speedup_vs_robust=positive(center / robust))
             summary[name]["relative_mad"] = summary[name]["native_mad_items_per_second"] / center
     return {("precision_baseline" if research else "portable_baseline"): baseline, "variants": summary}
 
@@ -278,7 +291,8 @@ def concise(report, summary):
     baseline = "precision_baseline" if report["workload"] in SHAPES else "portable_baseline"
     result[baseline] = summary[baseline]
     if baseline == "precision_baseline":
-        fields += ("range", "scale_exponent", "buffer_bytes", "errors", "relative_mad")
+        fields += ("range", "scale_exponent", "buffer_bytes", "errors", "relative_mad",
+                   "method", "routing", "speedup_vs_robust")
     result["variants"] = {name: {key: row[key] for key in fields if key in row}
                           for name, row in summary["variants"].items()}
     return result

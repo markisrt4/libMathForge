@@ -11,6 +11,7 @@ SHAPES = {
     "fp_add": (3, 3), "fp_multiply": (3, 3), "fp_dot": (3, 1),
     "fp_magnitude": (3, 1), "fp_normalize": (3, 3), "fp_matvec": (3, 3),
     "fp_compose": (4, 4), "fp_rotate": (3, 3), "fp_statistics": (1, 2), "fp_array": (1, 1),
+    "range_magnitude": (3, 1), "range_normalize": (3, 3), "range_quaternion": (4, 4),
 }
 EXPONENTS = {"ordinary": 0, "large": 60, "small": -60, "near_overflow": 127, "subnormal": -128,
              "native_near_overflow": 127, "native_subnormal": -128}
@@ -19,7 +20,65 @@ ISAS = ("sse2", "avx", "avx2", "avx512f", "neon_fp", "sve", "sve2")
 PERIOD = 32
 
 
+NORMS = ("range_magnitude", "range_normalize", "range_quaternion")
+METHODS = ("robust", "scaled", "guarded")
+RANGES = ("mixed", "boundary", "heterogeneous")
+
+
+def variants(name):
+    result = {key: (key, "robust" if name in NORMS else None) for key in FORMATS}
+    if name in NORMS:
+        result.update({f"{key}_{method}": (key, method)
+                       for method in METHODS[1:] for key in FORMATS})
+    return result
+
+
+def operation(name, method):
+    if name in NORMS:
+        return 10 + 3 * NORMS.index(name) + METHODS.index(method)
+    return tuple(SHAPES).index(name)
+
+
+def bounds(fmt):
+    return (2.0**-63, 2.0**62) if fmt == "f" else (2.0**-511, 2.0**510)
+
+
+def range_fixture(width, domain, fmt):
+    low, high = bounds(fmt)
+    eps = 2.0**(-23 if fmt == "f" else -52)
+    tiny = 2.0**(-128 if fmt == "f" else -1024)
+    boundary = (low*(1-eps/2), low, low*(1+eps), high*(1-eps/2), high, high*(1+eps))
+    rows = []
+    for i in range(PERIOD):
+        x = (16 + (i*13 % 31)) / 64
+        if domain == "boundary":
+            row = [boundary[i % len(boundary)], x, -2*x, -x]
+        elif domain == "mixed":
+            row = [high*4*x, -tiny, x, low/4]
+        else:
+            # Interleave safe rows, overflow/underflow hazards and mixed scales.
+            scale = (1, high*8, 2, low/8, 0.5, tiny, 4, 1)[i % 8]
+            row = [scale*x, -scale, scale/2, scale/4]
+            if i % 8 == 7:
+                row[1] = tiny
+        rows.extend(row[:width])
+    return rows
+
+
+def routing(seed, width, fmt, size):
+    low, high = bounds(fmt)
+    flags = []
+    for i in range(0, len(seed), width):
+        values = [abs(x) for x in seed[i:i+width] if x]
+        flags.append(bool(values) and all(low <= x <= high for x in values))
+    cycles, tail = divmod(size, PERIOD)
+    direct = cycles * sum(flags) + sum(flags[:tail])
+    return {"direct": direct, "fallback": size-direct, "direct_fraction": direct/size}
+
+
 def exponent(domain, fmt):
+    if domain in RANGES:
+        return None
     if fmt == "d" and domain.startswith("native_"):
         return 1023 if domain == "native_near_overflow" else -1024
     return EXPONENTS[domain]
@@ -27,11 +86,16 @@ def exponent(domain, fmt):
 
 def fixture(width, domain, fmt):
     """Exactly representable binary fractions in both formats, including gradual underflow."""
+    if domain in RANGES:
+        return range_fixture(width, domain, fmt)
     return [math.ldexp((-1 if i % 5 in (1, 4) else 1) * (16 + (13 * i % 31)),
                       exponent(domain, fmt) - 6) for i in range(width * PERIOD)]
 
 
 def reference(name, v):
+    if name in NORMS:
+        norm = sum(t*t for t in v).sqrt()
+        return [norm] if name == "range_magnitude" else [t/norm for t in v]
     if name == "fp_array":
         return [v[0] * D("0.75") + D("0.125")]
     if name == "fp_compose":
@@ -109,11 +173,22 @@ def errors(values, expected, fmt):
             "max_ulp": max(ulps, default=None)}
 
 
-def consistent(name, domain, fmt, size, metrics):
+def consistent(name, domain, fmt, size, metrics, values, expected):
     """Gross-error screen for the research fixture, independent of timing."""
     if metrics["nonfinite"] or metrics["max_absolute"] is None:
         return False
     epsilon, quantum = (2.0**-23, 2.0**-149) if fmt == "f" else (2.0**-52, 2.0**-1074)
+    if name in NORMS:
+        # Per-row limits keep large rows from masking a broken tiny result.
+        width, count = SHAPES[name]
+        seed = fixture(width, domain, fmt)
+        for i, (value, ref) in enumerate(zip(values, expected, strict=True)):
+            start = i // count * width
+            scale = max(map(abs, seed[start:start+width]))
+            unit = scale if count == 1 else 1
+            if abs(value - float(ref)) > unit * (32 * (epsilon + quantum/scale)):
+                return False
+        return True
     scale = 2.0**exponent(domain, fmt)
     # Include input quantization in gradual underflow and sequential reduction growth.
     output = 1 if name in ("fp_normalize", "fp_compose") else scale
@@ -141,7 +216,8 @@ def environment(module):
 class Experiment:
     def __init__(self, module, name, domain, precision, size):
         self.name = name
-        self.op = tuple(SHAPES).index(name)
+        precision, method = variants(name)[precision]
+        self.op = operation(name, method)
         self.fmt = FORMATS[precision]
         width, components = SHAPES[name]
         seed = fixture(width, domain, self.fmt)
@@ -159,11 +235,23 @@ class Experiment:
         self.evidence = {**environment(module), "format": precision, "range": domain,
                          "buffer_bytes": (len(self.inputs)+len(self.outputs))*source.itemsize,
                          "fixture_period": PERIOD, "scale_exponent": exponent(domain, self.fmt)}
+        if method:
+            self.evidence["method"] = method
+        if method == "guarded":
+            counter = module.mf_direct_count
+            counter.argtypes = [ct.c_size_t, ct.c_size_t, ct.c_void_p, ct.c_size_t]
+            counter.restype = ct.c_size_t
+            direct = counter(source.itemsize, width, self.inputs.buffer_info()[0], size)
+            paths = routing(seed, width, self.fmt, size)
+            if direct != paths["direct"]:
+                raise ValueError("Native range guard differs from fixture prediction")
+            self.evidence["routing"] = paths
         if not self.batch(self.op, 1):
             raise ValueError("Precision probe failed")
         self.observed = self.outputs[:len(check)]
         self.evidence["errors"] = errors(self.observed, check, self.fmt)
-        self.accurate = consistent(name, domain, self.fmt, size, self.evidence["errors"])
+        self.accurate = consistent(name, domain, self.fmt, size, self.evidence["errors"],
+                                   self.observed, check)
         self.evidence["observed"] = [x if math.isfinite(x) else None for x in self.observed]
 
     def batch(self, index, passes):
