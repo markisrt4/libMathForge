@@ -48,7 +48,7 @@ with the target packages and transfer those three files together.
 
 ## Work and parity
 
-One pass covers a seeded shuffle of integers 1 through N, with N in
+Each pass processes N items derived from a seeded shuffle of 1 through N, with N in
 1..1048576. Allocation and shuffle occur before timing. Each timed call
 includes one Python-to-native transition for the entire batch. Throughput
 counts input items, including for operations returning a single summary.
@@ -60,8 +60,14 @@ counts input items, including for operations returning a single summary.
 | rotation | Rotate N vectors by a quarter turn around Z | Signed component permutation |
 | covariance | Apply a fixed symmetric matrix to N vectors | Explicit component equations |
 | mercator | Project and invert N normalized Mercator points | Original latitude and longitude in radians |
+| quaternion_compose | Compose two active unit rotations | Apply both in order to each basis vector |
+| slerp_general | Interpolate across a general arc | Rotation at the interpolated yaw |
+| slerp_near_parallel | Interpolate nearly aligned rotations | Half-angle chord direction |
+| covariance_rotation | Rotate a symmetric positive definite covariance | Check C′(Rv) = R(Cv) on each basis vector |
+| frame_transform | Transform ECEF vectors to NED at varied origins | Convert back through ENU to ECEF |
+| segment_distance | Distance to a closed minor arc on the mean Earth sphere | Angular distance to the equator or nearer endpoint |
 
-The last three include input mapping and output stores. Floating comparisons
+Rotation, covariance application and Mercator include input mapping and output stores. Floating comparisons
 use absolute error at most 1e-12 on these fixtures. Any failed reference
 aborts collection. Parity here complements the existing edge-case tests.
 For untimed regression use the same driver with --check --all-targets
@@ -69,9 +75,57 @@ For untimed regression use the same driver with --check --all-targets
 available, native CTest registers this check and synthetic comparison tests.
 Neither asserts hardware speed. The checks need no Forge Python package.
 
+## Geometric profile comparisons (MF-O03b)
+
+The original native indices 0–4 retain their order. The six geometric
+workloads occupy indices 5–10 in table order. Rebuild the module before
+using the expanded Python registry. Both the standalone and persistent
+worker paths use the same native batch entry point. These workloads use
+`compiler` / `compiler-baseline` labels even in a dispatch build. Explicit
+scan targets do not apply.
+
+Preparation creates up to 1,024 fixtures from the shuffled sample sequence.
+Each pass cycles through these fixtures for exactly N operations. Large N
+therefore increases work without growing the geometric working set beyond
+that limit. Allocation, quaternion construction, covariance validation for
+inputs and geographic setup happen before timing. The timed loop includes
+fixture indexing, the production operation and a checksum of all output
+components with one volatile store per pass. The checksum adds a serial
+reduction under strict floating-point rules. Compare like-for-like builds
+and inspect compiler remarks before attributing speedups to vectorization.
+
+The quaternion pairs share roll and pitch with varying yaw offsets.
+Untimed parity verifies that their positive dot products lie on opposite
+sides of 0.9995 and below 1. General SLERP uses offsets of 0.6–1.6 radians,
+while the near-parallel case uses 0.01–0.04 radians. Both use interior
+fractions. The segment fixture varies latitude, longitude and arc length
+with interior and endpoint projections. Parity compares distance divided
+by the sphere radius in radians. Every distinct prepared fixture is checked.
+
+With the portable and auto-vectorized Release modules from the build loop
+above and `forge-platform==0.4.2` installed, collect matched reports with
+the existing scheduler. Keep raw attempts for offline validation.
+
+```bash
+for workload in quaternion_compose slerp_general slerp_near_parallel \
+                covariance_rotation frame_transform segment_distance; do
+    python3 benchmarks/comparative.py "$work/portable/mathforge_bench.so" \
+        "$work/auto-vectorized/mathforge_bench.so" --workload "$workload" \
+        --size 4097 --passes 8 --warmups 3 --repetitions 7 \
+        --output "$work/$workload.json" --summary-only
+    python3 benchmarks/compare.py "$work/$workload.json" --summary-only
+done
+```
+
+For the native comparison regression, configure with `BUILD_TESTING=ON`,
+`MATHFORGE_BUILD_BENCHMARKS=ON`, `MATHFORGE_PLATFORM=ON` and
+`MATHFORGE_REQUIRE_COMPARATIVE_TESTS=ON`. The existing CTest comparison
+builds portable and auto-vectorized modules independently and validates
+every registered workload without performance thresholds.
+
 ## Read the evidence
 
-Default selection measures all five jobs. The standalone `--all-targets`
+Default selection measures all eleven jobs. The standalone `--all-targets`
 option also probes the native module's guarded candidates. Only the scan
 batch executes an explicit scan request. Summary calls the production
 algorithm, whose validation uses automatic selection. A standalone
