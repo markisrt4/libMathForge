@@ -136,6 +136,7 @@ def validate_cost(meta, family, commands):
             or cost["build_argv"] != ["cmake", "--build", ".", "--target", "mathforge_bench",
                                       "--parallel", "1", "--verbose"]):
         raise ValueError("Incomplete or mismatched clean build evidence")
+    objects = set()
     for unit, row in [*cost["compile"].items(), ("link", link)]:
         for key in ("elapsed_ns", "peak_rss_kib"):
             if type(row[key]) is not int or row[key] <= 0:
@@ -146,16 +147,27 @@ def validate_cost(meta, family, commands):
         if unit != "link" and (shlex.split(commands[unit]) != argv or "-c" not in argv
                                or Path(argv[argv.index("-c")+1]).name != unit):
             raise ValueError(f"Changed compiler invocation for {unit}")
+        if unit != "link":
+            if "-o" not in argv:
+                raise ValueError(f"Missing output object for {unit}")
+            obj = argv[argv.index("-o")+1]
+            if obj in objects or link["argv"].count(obj) != 1:
+                raise ValueError(f"Missing or repeated link object for {unit}")
+            objects.add(obj)
     totals = cost_summary(meta)
     if (type(cost["build_elapsed_ns"]) is not int or
             totals["compile_elapsed_ns"] + totals["link_elapsed_ns"] > cost["build_elapsed_ns"]):
         raise ValueError("Inconsistent serial build time")
     if not link["linker_version"].startswith("LLD " if family == "Clang" else "GNU ld "):
         raise ValueError("Linker version does not match compiler study")
+    if family == "GNU" and meta["lto"] == "full" and "-fopt-info-optimized-missed" not in link["argv"]:
+        raise ValueError("Missing GCC link diagnostics")
     if family == "Clang" and meta["lto"] != "disabled":
         pattern = r"compiler-lto\.yaml" if meta["lto"] == "full" else r"compiler-lto\.yaml\.thin\.\d+\.yaml"
         if not any(re.fullmatch(pattern, filename) for filename in cost["remarks"]):
             raise ValueError("Missing LLD remarks identity")
+    elif cost["remarks"]:
+        raise ValueError("Unexpected LLD remarks")
     for filename, digest in cost["remarks"].items():
         if (not re.fullmatch(r"compiler-lto\.yaml(?:\.thin\.\d+\.yaml)?", filename)
                 or not re.fullmatch("[0-9a-f]{64}", digest)):

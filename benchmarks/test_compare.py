@@ -117,7 +117,7 @@ class SchemaTwoTest(unittest.TestCase):
                 self.report["attempts"].append({"attempt": len(self.report["attempts"]) + 1,
                                                 "controller": controller, "worker": worker})
 
-    def compiler_report(self, modes=("default", "default"), levels=("O2", "O3")):
+    def compiler_report(self, modes=("default", "default"), levels=("O2", "O3"), ltos=None):
         report = self.report
         report["compiler_study"] = {"variant": None}
         report["workload"] = "quaternion_compose"
@@ -126,6 +126,8 @@ class SchemaTwoTest(unittest.TestCase):
         report["variants"] = {}
         for pid, (old, level, mode) in enumerate(zip(builds, levels, modes, strict=True), 1):
             label = level+"-"+mode
+            if ltos:
+                label += "-"+ltos[pid-1]
             row = builds[old]
             profile = "portable" if level == "O2" else "auto-vectorized"
             row["profile"].update(requested=profile, effective=profile, host="Linux/aarch64",
@@ -148,6 +150,77 @@ class SchemaTwoTest(unittest.TestCase):
                     controller["measurement"]["name"] = label
                     attempt["worker"]["variant"] = label
         return json.loads(json.dumps(report, allow_nan=False))
+
+    def lto_report(self, mode="thin", level="O2"):
+        report = self.compiler_report(levels=(level, level), ltos=("disabled", mode))
+        for key, row in report["variants"].items():
+            meta = row["study"]
+            row["native_identity"]["compiler"] = "Clang"
+            row["profile"]["compiler"] = "Clang 14"
+            meta["lto"] = key.split("-")[-1]
+            enabled = meta["lto"] != "disabled"
+            flag = "-flto="+mode if enabled else "-fno-lto"
+            link = ["cc", "-"+level, "-fno-fast-math", "-ffp-contract=off", "-fuse-ld=lld", flag, "-Wl,-v"]
+            remarks = {}
+            if enabled:
+                link += ["-Wl,--lto-"+level, "-Wl,--lto-CG"+level,
+                         "-Wl,--opt-remarks-filename,compiler-lto.yaml", "-Wl,--opt-remarks-format,yaml"]
+                remarks["compiler-lto.yaml"+(".thin.1.yaml" if mode == "thin" else "")] = "c"*64
+            units = {}
+            for unit, command in row["commands"].items():
+                argv = command.split() + ([flag] if enabled else []) + ["-c", unit, "-o", unit+".o"]
+                row["commands"][unit] = " ".join(argv)
+                units[unit] = {"argv": argv, "elapsed_ns": 2, "peak_rss_kib": 16}
+                link.append(unit+".o")
+            meta["cost"] = {
+                "build_argv": ["cmake", "--build", ".", "--target", "mathforge_bench",
+                               "--parallel", "1", "--verbose"],
+                "build_elapsed_ns": 100, "compile": units, "log_sha256": meta["log_sha256"],
+                "remarks": remarks, "link": {"argv": link, "module_sha256": meta["module_sha256"],
+                    "elapsed_ns": 10, "peak_rss_kib": 32, "linker_version": "LLD 14"}}
+        return json.loads(json.dumps(report))
+
+    def test_lto_cost_and_throughput(self):
+        for level in ("O2", "O3"):
+            for mode in ("full", "thin"):
+                summary = summarize(self.lto_report(mode, level))
+                self.assertEqual(summary["compiler_baseline"], level+"-default-disabled")
+                candidate = summary["variants"][level+"-default-"+mode]
+                self.assertEqual(candidate["native_speedup"], 2)
+                self.assertEqual(candidate["compile_elapsed_ns"], 2*len(compiler_study.STUDY_UNITS))
+                self.assertEqual(candidate["link_peak_rss_kib"], 32)
+
+    def test_lto_rejects_inconsistent_evidence(self):
+        for field in ("late_disable", "contract", "missing_remarks", "object", "peak", "time", "linker", "digest"):
+            report = self.lto_report()
+            row = report["variants"]["O2-default-thin"]
+            cost = row["study"]["cost"]
+            link = cost["link"]
+            if field == "late_disable":
+                cost["compile"]["native.cpp"]["argv"].append("-fno-lto")
+                row["commands"]["native.cpp"] += " -fno-lto"
+            elif field == "contract":
+                link["argv"].append("-ffp-contract=fast")
+            elif field == "missing_remarks":
+                cost["remarks"].clear()
+            elif field == "object":
+                link["argv"].remove("precision.cpp.o")
+            elif field == "peak":
+                link["peak_rss_kib"] = 0
+            elif field == "time":
+                cost["build_elapsed_ns"] = 9
+            elif field == "linker":
+                link["linker_version"] = "GNU ld 2"
+            else:
+                link["module_sha256"] = "0"*64
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                summarize(report)
+
+    def test_gcc_full_only(self):
+        flags = ["-fno-lto", "-flto", "-flto-partition=none"]
+        self.assertEqual(compiler_study.lto_options("unit", flags, {"lto": "full"}, "GNU"), [])
+        with self.assertRaisesRegex(ValueError, "ThinLTO"):
+            compiler_study.lto_options("unit", flags, {"lto": "thin"}, "GNU")
 
     def test_level_replay(self):
         report = self.compiler_report()
