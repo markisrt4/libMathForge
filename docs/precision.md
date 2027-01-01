@@ -406,7 +406,10 @@ convergence at both output widths. No time or speedup is measured.
 
 Internal arithmetic precision is opaque where the library does not expose
 it. In particular, `internal_arithmetic_dtype: null` for Rotation means
-unknown. Storage and returned arrays cannot establish accumulator precision.
+unknown. The adapter inspects the first accepted quaternion's serialized storage
+when available. Storage and returned arrays cannot establish accumulator
+precision. A change in returned dtype within a batch stops qualification
+before stacking can promote the results and distort ULP distances.
 Read ULP and rounding statistics at **output** precision. A promoted result
 is scored directly in binary64 and retains 64-bit output patterns alongside
 the original 32-bit inputs. Compare absolute errors across different widths.

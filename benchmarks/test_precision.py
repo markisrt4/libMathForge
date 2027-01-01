@@ -69,6 +69,9 @@ class PrecisionTest(unittest.TestCase):
                     raise ValueError("rejected fixture")
                 return FakeRotation()
 
+            def __getstate__(self):
+                return {"_quat": np.zeros(4, dtype=np.float32)}
+
             def as_quat(self, *, canonical, scalar_first):
                 return np.array([1 + 2.0**-52, 0, 0, 0], dtype=np.float64)
 
@@ -78,12 +81,25 @@ class PrecisionTest(unittest.TestCase):
                                       4, campaign.distribution, campaign.row_bits)["scipy_rotation"]
         self.assertEqual(result["status"], "partial")
         self.assertEqual(result["rejected"][0]["row"], 0)
+        self.assertEqual(result["internal_storage_dtype"], "float32")
+        self.assertIsNone(result["internal_arithmetic_dtype"])
         self.assertEqual(result["output_dtype"], "float64")
         worst = result["metrics"]["worst"]
         self.assertEqual(worst["row"], 1)
         self.assertEqual(worst["ulp"], 1)
         self.assertEqual(worst["input_bits"][0], "0x3f800000")
         self.assertEqual(worst["output_bits"][0], "0x3ff0000000000001")
+
+        with patch.object(FakeRotation, "__getstate__", return_value=(np.zeros((1, 4)), True)):
+            self.assertEqual(adapters.rotation_storage(FakeRotation()), "float64")
+        with patch.object(FakeRotation, "__getstate__", side_effect=NotImplementedError):
+            self.assertIsNone(adapters.rotation_storage(FakeRotation()))
+
+        rows = np.ones((2, 4), dtype=np.float32)
+        with patch.object(adapters, "Rotation", FakeRotation), patch.object(
+                FakeRotation, "as_quat", side_effect=[rows[0], rows[1].astype(np.float64)]):
+            with self.assertRaisesRegex(ValueError, "dtype changed at row 1"):
+                adapters.rotation_rows(rows, {})
 
     def test_known_results(self):
         v = list(map(D, (3, 4, 0)))
