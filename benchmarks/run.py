@@ -6,6 +6,11 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
+if __package__:
+    from .deployment import association, native_identity, python_identity, reconcile
+else:
+    from deployment import association, native_identity, python_identity, reconcile
+
 SCANNING = ("scan", "summary")
 WORKLOADS = (*SCANNING, "rotation", "covariance", "mercator")
 MAX_SIZE = 1048576
@@ -114,6 +119,9 @@ def main():
         evidence["cpu"] = asdict(cpu.detect())
     module = load_module(args.module)
     try:
+        if not args.check:
+            evidence.update(python_identity=python_identity(), native_identity=native_identity(module))
+            evidence.update(association(*reconcile(evidence["python_identity"], evidence)))
         evidence.update(collect(module, args))
     finally:
         module.mf_select(b"")

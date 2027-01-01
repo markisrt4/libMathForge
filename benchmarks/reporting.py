@@ -5,9 +5,11 @@ from pathlib import Path
 from statistics import median
 
 if __package__:
+    from .deployment import reconcile_group
     from .run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS
     from .worker_client import valid_batch
 else:
+    from deployment import reconcile_group
     from run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS
     from worker_client import valid_batch
 
@@ -170,11 +172,13 @@ def _summarize(report):
             "Inconsistent affinity, accepted trial count or retry count")
     reference = median(sample[0] for sample in samples[baseline])
     summary = {}
-    for name, rows in samples.items():
+    associations = reconcile_group((report.get("python_identity"), v) for v in variants.values())
+    for (name, rows), deployment in zip(samples.items(), associations, strict=True):
         native, trip, overhead = zip(*rows)
         center = median(native)
         variant = variants[name]
         summary[name] = {
+            **deployment,
             "profile": variant["profile"]["effective"], "backend": variant["backend"],
             "isa": variant["isa"], **counts[name],
             "median_native_items_per_second": center,

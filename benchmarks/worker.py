@@ -8,8 +8,10 @@ from pathlib import Path
 from time import monotonic_ns
 
 if __package__:
+    from .deployment import native_identity, unavailable
     from .run import MAX_PASSES, MAX_SIZE, WORKLOADS, load_module
 else:
+    from deployment import native_identity, unavailable
     from run import MAX_PASSES, MAX_SIZE, WORKLOADS, load_module
 
 VERSION = 1
@@ -51,8 +53,12 @@ class Session:
             path = args.get("module")
             require(args.keys() == {"module"} and isinstance(path, str) and path, "invalid module")
             self.module = load_module(Path(path))
-            return {"pid": os.getpid(), "targets": self.module.mf_targets().decode().split(),
-                    "workloads": WORKLOADS}
+            result = {"native_identity": native_identity(self.module), "pid": os.getpid(),
+                      "targets": self.module.mf_targets().decode().split(), "workloads": WORKLOADS}
+            # Leave space for the response envelope even on very large topologies.
+            if len(json.dumps(result)) + 128 > LIMIT:
+                result["native_identity"] = unavailable()
+            return result
         if op == "shutdown":
             require(not args, "unexpected arguments")
             self.stopped = True

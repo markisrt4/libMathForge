@@ -33,6 +33,19 @@ class ComparisonTest(unittest.TestCase):
         result, = compare(self.base, self.candidate)
         self.assertEqual(result["ratio"], 2)
 
+    def test_independent_observers_disagree(self):
+        for item, fingerprint in ((self.base, "A"), (self.candidate, "B")):
+            profile = item["profile"]
+            highway = "" if item is self.base else "1.4"
+            profile.update(compiler="Clang 21", highway=highway or "disabled")
+            item["python_identity"] = {"state": "complete", "fingerprint": fingerprint}
+            item["native_identity"] = {**item["python_identity"], "compiler": "Clang",
+                                       "compiler_version": "21", "profile": profile["effective"],
+                                       "highway_version": highway}
+        result, = compare(self.base, self.candidate)
+        self.assertEqual(result["identity_status"], "deployment_mismatch")
+        self.assertFalse(result["identity_eligible"])
+
     def test_reject_unmatched_or_invalid_evidence(self):
         for field, value in (("size", 256), ("affinity_after", [1]), ("parity", False)):
             with self.subTest(field=field), self.assertRaises(ValueError):
@@ -100,6 +113,59 @@ class SchemaTwoTest(unittest.TestCase):
                           "warmups": [timing(2)], "measured": timing(ns)}
                 self.report["attempts"].append({"attempt": len(self.report["attempts"]) + 1,
                                                 "controller": controller, "worker": worker})
+
+    def add_identity(self):
+        observer = {"state": "complete", "fingerprint": "deployment-A"}
+        self.report["python_identity"] = observer
+        for name, variant in self.report["variants"].items():
+            highway = "" if name == "portable" else "1.4.0"
+            variant["profile"]["highway"] = highway or "disabled"
+            variant["native_identity"] = {
+                **observer, "compiler": "GCC", "compiler_version": "14",
+                "profile": name, "highway_version": highway,
+            }
+
+    def test_exact_policy_identity(self):
+        self.add_identity()
+        rows = summarize(self.report)["variants"]
+        self.assertFalse(rows["portable"]["identity_eligible"])
+        row = rows["runtime-dispatch"]
+        self.assertTrue(row["identity_eligible"])
+        self.assertEqual(row["policy_identity"], {
+            "deployment": "deployment-A", "compiler": "GCC", "compiler_version": "14",
+            "profile": "runtime-dispatch", "highway_version": "1.4.0",
+        })
+
+    def test_diagnostic_only_identity(self):
+        for field, value, status in (
+            ("fingerprint", "deployment-B", "deployment_mismatch"),
+            ("fingerprint", "", "partial"), ("state", "partial", "partial"),
+            ("state", "unavailable", "unavailable"), ("compiler", "Clang", "build_mismatch"),
+            ("compiler_version", "15", "build_mismatch"), ("profile", "native-local", "build_mismatch"),
+            ("highway_version", "unknown", "partial"), ("highway_version", "1.2", "build_mismatch"),
+        ):
+            with self.subTest(field=field, value=value):
+                self.add_identity()
+                variant = self.report["variants"]["runtime-dispatch"]
+                variant["native_identity"][field] = value
+                variant.update(identity_eligible=True, policy_identity={"deployment": "stale"})
+                row = summarize(self.report)["variants"]["runtime-dispatch"]
+                self.assertEqual(row["identity_status"], status)
+                self.assertFalse(row["identity_eligible"])
+                self.assertIsNone(row["policy_identity"])
+                self.assertEqual(row["native_speedup"], 2)
+
+    def test_all_sources_required(self):
+        for source in ("legacy", "observer", "baseline"):
+            if source != "legacy":
+                self.add_identity()
+                if source == "observer":
+                    self.report["python_identity"]["state"] = "partial"
+                else:
+                    self.report["variants"]["portable"]["native_identity"]["fingerprint"] = "other"
+            row = summarize(self.report)["variants"]["runtime-dispatch"]
+            self.assertFalse(row["identity_eligible"])
+            self.assertIsNone(row["policy_identity"])
 
     def test_native_median_and_dispersion_exclude_warmups_and_rejections(self):
         original = copy.deepcopy(self.report)

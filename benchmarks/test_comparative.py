@@ -32,7 +32,8 @@ class ComparativeTest(unittest.TestCase):
         self.addCleanup(stack.close)
 
         def module(path, **kwargs):
-            instance = Mock(info={"pid": 10 + len(self.workers)})
+            instance = Mock(info={"pid": 10 + len(self.workers),
+                                  "native_identity": {"state": "partial", "fingerprint": ""}})
             instance.__enter__ = Mock(return_value=instance)
             instance.__exit__ = Mock(side_effect=lambda *_: self.closed.append(path))
             instance.size = 7
@@ -90,6 +91,8 @@ class ComparativeTest(unittest.TestCase):
         variants = list(report["variants"].values())
         self.assertEqual([item["pid"] for item in variants], [10, 11])
         self.assertEqual(variants[1]["isa"], "NEON")
+        self.assertEqual(variants[1]["native_identity"]["state"], "partial")
+        self.assertTrue(all(not row["identity_eligible"] for row in report["summary"]["variants"].values()))
         self.assertIsNone(variants[1]["worker_placement"])
         rows = report["attempts"]
         self.assertEqual([Path(row["controller"]["variant"]).parent.name for row in rows],

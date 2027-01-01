@@ -9,10 +9,12 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 if __package__:
+    from .deployment import python_identity
     from .reporting import PLATFORM_VERSION, summarize, trial_counts
     from .run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS, build_evidence
     from .worker_client import RequestError, Worker, WorkerError
 else:
+    from deployment import python_identity
     from reporting import PLATFORM_VERSION, summarize, trial_counts
     from run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS, build_evidence
     from worker_client import RequestError, Worker, WorkerError
@@ -126,6 +128,7 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
     installed, config_type, adapter_type, compare_workloads = platform_api()
     config = config_type(warmups=warmups, repetitions=1, units_per_run=size * passes,
                          categories=("process",))
+    observer = python_identity()
     variants = {}
     adapters = []
     log = deque()
@@ -140,7 +143,8 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
             worker.prepare(size)
             selected = worker.select()
             variants[variant] = {
-                **evidence, "pid": worker.info["pid"], "scan_selection": selected,
+                **evidence, "native_identity": worker.info.get("native_identity"),
+                "pid": worker.info["pid"], "scan_selection": selected,
                 "backend": selected["backend"] if workload in SCANNING else "compiler",
                 "isa": selected["isa"] if workload in SCANNING else "compiler-baseline",
                 "worker_placement": None,
@@ -153,7 +157,8 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
                                    cooldown_seconds=cooldown_seconds, max_retries=max_retries)
         attempts = associate(report, log, config, workload)
     evidence = {"schema": 2, "schema_version": report.schema_version,
-            "forge_platform": installed, "workload": workload, "size": size, "passes": passes,
+            "python_identity": observer, "forge_platform": installed,
+            "workload": workload, "size": size, "passes": passes,
             "trial_config": asdict(config), "interleaved": interleaved,
             "cooldown_celsius": cooldown_celsius, "cooldown_seconds": cooldown_seconds,
             "processed_items_per_batch": size * passes, "warmups": warmups,

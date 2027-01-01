@@ -50,6 +50,18 @@ def qualify(source, cmake, compiler, sdk):
             summary = summarize(restored)
             if summary != restored["summary"]:
                 raise RuntimeError("Offline summary differs")
+            if restored["python_identity"]["state"] not in ("complete", "partial", "unavailable"):
+                raise RuntimeError("Invalid observer identity")
+            for name, variant in restored["variants"].items():
+                native = variant["native_identity"]
+                profile = variant["profile"]
+                if (native["profile"] != profile["effective"]
+                        or native["compiler"] + " " + native["compiler_version"] != profile["compiler"]
+                        or native["highway_version"] or summary["variants"][name]["identity_eligible"]):
+                    raise RuntimeError("Unexpected SDK benchmark identity")
+                if native["state"] not in ("complete", "partial", "unavailable") or (
+                        bool(native["fingerprint"]) != (native["state"] == "complete")):
+                    raise RuntimeError("Inconsistent native deployment evidence")
             variants = summary["variants"]
             if len(variants) != 2:
                 raise RuntimeError("Missing comparative variants")

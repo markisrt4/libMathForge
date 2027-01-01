@@ -6,8 +6,10 @@ from pathlib import Path
 from statistics import median
 
 if __package__:
+    from .deployment import reconcile_group
     from .reporting import build_key, portable, positive, summarize
 else:
+    from deployment import reconcile_group
     from reporting import build_key, portable, positive, summarize
 
 
@@ -40,6 +42,7 @@ def compare(reference, candidate):
         raise ValueError("First report must be portable")
     if reference["cpu"] != candidate["cpu"] or build_key(base) != build_key(profile):
         raise ValueError("Different CPU, compiler, target or configuration")
+    _, deployment = reconcile_group((item.get("python_identity"), item) for item in (reference, candidate))
     rates = {}
     for row in reference["records"]:
         if row.get("selection") != "default" or "skipped" in row:
@@ -55,7 +58,7 @@ def compare(reference, candidate):
         baseline = rates.get(key(row))
         if baseline is None:
             raise ValueError("No baseline with matching workload, affinity and trial settings")
-        yield {"profile": profile["effective"], "workload": row["workload"], "size": row["size"],
+        yield {**deployment, "profile": profile["effective"], "workload": row["workload"], "size": row["size"],
                "backend": row["backend"], "isa": row["isa"], "selection": row["selection"],
                "median_items_per_second": current, "portable_items_per_second": baseline,
                "ratio": current / baseline}

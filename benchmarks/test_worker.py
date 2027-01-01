@@ -20,6 +20,7 @@ class ProtocolTest(unittest.TestCase):
     def setUp(self):
         self.session = worker.Session()
         self.native = Mock()
+        self.native.mf_identity.return_value = b""
         self.native.mf_targets.return_value = b"NEON SVE2"
         self.native.mf_isa.return_value = b"NEON"
         self.native.mf_backend.return_value = b"highway"
@@ -41,6 +42,23 @@ class ProtocolTest(unittest.TestCase):
     def rejected_batch(self):
         self.assertIn("error", self.send("batch", workload="scan", passes=1))
         self.native.mf_batch.assert_not_called()
+
+    def test_initialization_reads_loaded_identity(self):
+        fields = {"state": "complete", "fingerprint": "worker", "compiler": "Clang",
+                  "compiler_version": "21", "profile": "runtime-dispatch", "highway_version": "1.4"}
+        self.native.mf_identity.side_effect = lambda field: fields[field.decode()].encode()
+        reply = self.send("initialize", module="test.so")
+        self.assertEqual(reply["result"]["native_identity"], fields)
+
+    def test_legacy_module_remains_usable(self):
+        del self.native.mf_identity
+        reply = self.send("initialize", module="test.so")
+        self.assertEqual(reply["result"]["native_identity"]["state"], "unavailable")
+
+    def test_large_identity_preserves_protocol(self):
+        self.native.mf_identity.return_value = b"x" * worker.LIMIT
+        reply = self.send("initialize", module="test.so")
+        self.assertEqual(reply["result"]["native_identity"]["state"], "unavailable")
 
     def test_invalid_frames_and_version(self):
         for line in (b"{", b"[]", b"\xff", b'{"version":2,"id":1,"op":"reset","args":{}}',
