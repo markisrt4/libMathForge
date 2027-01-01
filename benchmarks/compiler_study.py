@@ -7,8 +7,10 @@ import re
 import shlex
 
 if __package__:
+    from .linker_banner import linker_banner, selected_linker
     from .run import STUDY_UNITS, build_evidence
 else:
+    from linker_banner import linker_banner, selected_linker
     from run import STUDY_UNITS, build_evidence
 
 LEVELS = {"portable": "O2", "auto-vectorized": "O3"}
@@ -83,8 +85,7 @@ def lto_options(unit, args, meta, family, link=False):
     if switches != expected:
         raise ValueError(f"{unit} LTO options {switches} expected {expected}")
     if link:
-        backend = "-fuse-ld=lld" if family == "Clang" else "-fuse-ld=bfd"
-        if [a for a in args if a.startswith("-fuse-ld=")] != [backend] or "-Wl,-v" not in args:
+        if selected_linker(args) != ("LLD" if family == "Clang" else "GNU ld"):
             raise ValueError("Wrong linker selection")
         options = [a for a in args if a.startswith(("-Wl,--lto-", "-Wl,--opt-remarks-"))]
         wanted = []
@@ -158,8 +159,9 @@ def validate_cost(meta, family, commands):
     if (type(cost["build_elapsed_ns"]) is not int or
             totals["compile_elapsed_ns"] + totals["link_elapsed_ns"] > cost["build_elapsed_ns"]):
         raise ValueError("Inconsistent serial build time")
-    if not link["linker_version"].startswith("LLD " if family == "Clang" else "GNU ld "):
-        raise ValueError("Linker version does not match compiler study")
+    banner = linker_banner(link["linker_version"], "LLD" if family == "Clang" else "GNU ld")
+    if banner != link["linker_version"]:
+        raise ValueError("Expected a single stored linker version line")
     if family == "GNU" and meta["lto"] == "full" and "-fopt-info-optimized-missed" not in link["argv"]:
         raise ValueError("Missing GCC link diagnostics")
     if family == "Clang" and meta["lto"] != "disabled":

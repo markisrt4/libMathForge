@@ -3,13 +3,17 @@
 import hashlib
 import json
 import os
-import re
 import resource
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from time import monotonic_ns
+
+if __package__:
+    from .linker_banner import linker_banner, selected_linker
+else:
+    from linker_banner import linker_banner, selected_linker
 
 
 def launch(phase, command):
@@ -28,10 +32,7 @@ def launch(phase, command):
     row = {"argv": command, "elapsed_ns": elapsed, "peak_rss_kib": peak}
     if phase == "link":
         text = result.stdout.decode(errors="replace")
-        match = re.search(r"^(?:LLD |GNU ld )[^\n]+", text, re.MULTILINE)
-        if not match:
-            raise ValueError("Missing linker version from -Wl,-v")
-        row["linker_version"] = match.group()
+        row["linker_version"] = linker_banner(text, selected_linker(command))
         row["module_sha256"] = hashlib.sha256(Path(command[command.index("-o")+1]).read_bytes()).hexdigest()
     with (Path(destination)/(unit+".json")).open("x") as stream:
         json.dump(row, stream)

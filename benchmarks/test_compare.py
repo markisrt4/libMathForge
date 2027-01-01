@@ -7,6 +7,7 @@ import precision
 import unittest
 
 from compare import compare, summarize
+from linker_banner import linker_banner, selected_linker
 from reporting import PLATFORM_VERSION, concise
 
 
@@ -179,6 +180,28 @@ class SchemaTwoTest(unittest.TestCase):
                 "remarks": remarks, "link": {"argv": link, "module_sha256": meta["module_sha256"],
                     "elapsed_ns": 10, "peak_rss_kib": 32, "linker_version": "LLD 14"}}
         return json.loads(json.dumps(report))
+
+    def test_distribution_linker_banners(self):
+        debian = "Debian LLD 19.1.7 (compatible with GNU linkers)"
+        for driver, banner in (("lld", debian), ("lld", "LLD 19.1.7"),
+                               ("bfd", "Debian GNU ld (GNU Binutils for Debian) 2.44"),
+                               ("bfd", "GNU ld (GNU Binutils) 2.42")):
+            with self.subTest(banner=banner):
+                family = selected_linker(["cc", "-fuse-ld="+driver, "-Wl,-v"])
+                text = f"remark: inlining\n{banner}\r\nother diagnostics\n"
+                self.assertEqual(linker_banner(text, family), banner)
+        report = self.lto_report()
+        for variant in report["variants"].values():
+            variant["study"]["cost"]["link"]["linker_version"] = debian
+        summary = summarize(json.loads(json.dumps(report)))
+        self.assertEqual(summary["variants"]["O2-default-thin"]["linker_version"], debian)
+        link = report["variants"]["O2-default-thin"]["study"]["cost"]["link"]
+        for invalid in (debian.removeprefix("Debian "), "Debian GNU ld 2.44",
+                        "Debian LLD", "warning: LLD 19.1.7", debian+"\nextra",
+                        debian+"\nLLD 18.0.0"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                link["linker_version"] = invalid
+                summarize(report)
 
     def test_lto_cost_and_throughput(self):
         for level in ("O2", "O3"):
