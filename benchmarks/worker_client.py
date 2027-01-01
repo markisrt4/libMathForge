@@ -137,6 +137,10 @@ class Worker:
     def prepare(self, size):
         return self._request("prepare", size=size)
 
+    def prepare_precision(self, size, workload, domain, precision):
+        return self._request("prepare", size=size, workload=workload, domain=domain,
+                             precision=precision)["precision"]
+
     def select(self, target=""):
         return self._request("select", target=target)
 

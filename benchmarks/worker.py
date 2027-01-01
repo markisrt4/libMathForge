@@ -8,9 +8,11 @@ from pathlib import Path
 from time import monotonic_ns
 
 if __package__:
+    from .precision import EXPONENTS, FORMATS, SHAPES, Experiment
     from .deployment import native_identity, unavailable
     from .run import MAX_PASSES, MAX_SIZE, WORKLOADS, load_module, scan_request
 else:
+    from precision import EXPONENTS, FORMATS, SHAPES, Experiment
     from deployment import native_identity, unavailable
     from run import MAX_PASSES, MAX_SIZE, WORKLOADS, load_module, scan_request
 
@@ -37,12 +39,14 @@ class Session:
     def __init__(self):
         self.module = None
         self.size = None
+        self.experiment = None
         self.target = ""
         self.verified = False
         self.stopped = False
 
     def reset(self):
         self.size = None
+        self.experiment = None
         self.target = ""
         self.verified = False
         if self.module is not None:
@@ -78,13 +82,24 @@ class Session:
             self.size = None
             self.verified = False
             size = args.get("size")
-            require(args.keys() == {"size"} and positive(size, MAX_SIZE), "invalid size")
+            self.experiment = None
+            require(positive(size, MAX_SIZE), "invalid size")
+            if "precision" in args:
+                require(args.keys() == {"size", "precision", "workload", "domain"}
+                        and args["precision"] in FORMATS and args["domain"] in EXPONENTS
+                        and args["workload"] in SHAPES, "invalid precision request")
+                self.experiment = Experiment(self.module, args["workload"], args["domain"],
+                                             args["precision"], size)
+                self.size = size
+                return {"size": size, "precision": self.experiment.evidence}
+            require(args.keys() == {"size"}, "invalid size")
             require(self.module.mf_prepare(size), "native preparation failed")
             self.size = size
             return {"size": size}
         require(self.size is not None, "prepare first")
         if op == "select":
             self.verified = False
+            require(self.experiment is None, "precision workers have no scan target")
             target = args.get("target")
             require(args.keys() == {"target"} and isinstance(target, str) and "\0" not in target,
                     "invalid target")
@@ -100,7 +115,8 @@ class Session:
         if op == "parity":
             self.verified = False
             require(not args, "unexpected arguments")
-            require(self.module.mf_parity(), "numerical mismatch")
+            valid = self.experiment.parity() if self.experiment else self.module.mf_parity()
+            require(valid, "numerical mismatch")
             self.verified = True
             return {"parity": True}
         if op == "batch":
@@ -112,10 +128,14 @@ class Session:
                 target = args.pop("scan_target")
                 require(workload == "scan" and target == self.target, "wrong scan selection")
                 requested = scan_request(target)
-            require(args.keys() == {"workload", "passes"} and workload in WORKLOADS
+            require(args.keys() == {"workload", "passes"}
                     and positive(passes, MAX_PASSES), "invalid batch")
-            index = WORKLOADS.index(workload)
-            invoke = self.module.mf_batch
+            if self.experiment:
+                require(workload == self.experiment.name, "wrong precision workload")
+                index, invoke = self.experiment.op, self.experiment.batch
+            else:
+                require(workload in WORKLOADS, "invalid batch")
+                index, invoke = WORKLOADS.index(workload), self.module.mf_batch
             self.verified = False
             start = monotonic_ns()
             success = invoke(index, passes)
