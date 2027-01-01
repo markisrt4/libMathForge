@@ -2,9 +2,28 @@
 set(MATHFORGE_BENCH_INLINE off CACHE STRING "Normalization helper study: off/default/noinline/forced")
 set_property(CACHE MATHFORGE_BENCH_INLINE PROPERTY STRINGS off default noinline forced)
 
+set(MATHFORGE_BENCH_ALGORITHM "" CACHE STRING "Private ECEF inlining study target")
+set_property(CACHE MATHFORGE_BENCH_ALGORITHM PROPERTY STRINGS "" geodetic_to_ecef normalized_geodetic wrap_signed)
+set(MATHFORGE_BENCH_ALGORITHM_INLINE default CACHE STRING "Inlining of the selected ECEF algorithm")
+set_property(CACHE MATHFORGE_BENCH_ALGORITHM_INLINE PROPERTY STRINGS default noinline forced)
+
+function(mathforge_inline_remarks target)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(${target} PRIVATE -fopt-info-inline-optimized-missed
+            -fopt-info-vec-optimized -fopt-info-vec-missed)
+    else()
+        foreach(kind Rpass Rpass-missed Rpass-analysis)
+            target_compile_options(${target} PRIVATE "-${kind}=inline|loop-vectorize|slp-vectorizer")
+        endforeach()
+    endif()
+endfunction()
+
 function(mathforge_compiler_study)
+    if(MATHFORGE_BENCH_ALGORITHM STREQUAL "" AND NOT MATHFORGE_BENCH_ALGORITHM_INLINE STREQUAL "default")
+        message(FATAL_ERROR "Algorithm inlining requires MATHFORGE_BENCH_ALGORITHM")
+    endif()
     if(MATHFORGE_BENCH_INLINE STREQUAL "off")
-        if(NOT MATHFORGE_BENCH_LTO STREQUAL "")
+        if(NOT MATHFORGE_BENCH_LTO STREQUAL "" OR NOT MATHFORGE_BENCH_ALGORITHM STREQUAL "")
             message(FATAL_ERROR "Explicit LTO studies require MATHFORGE_BENCH_INLINE=default, noinline or forced")
         endif()
         return()
@@ -21,13 +40,22 @@ function(mathforge_compiler_study)
     endif()
     string(TOUPPER "${MATHFORGE_BENCH_INLINE}" mode)
     target_compile_definitions(mathforge_precision PRIVATE "MF_STUDY_${mode}=1")
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-        target_compile_options(mathforge_precision PRIVATE -fopt-info-inline-optimized-missed
-            -fopt-info-vec-optimized -fopt-info-vec-missed)
-    else()
-        foreach(kind Rpass Rpass-missed Rpass-analysis)
-            target_compile_options(mathforge_precision PRIVATE "-${kind}=inline|loop-vectorize|slp-vectorizer")
-        endforeach()
+    mathforge_inline_remarks(mathforge_precision)
+    if(NOT MATHFORGE_BENCH_ALGORITHM STREQUAL "")
+        if(MATHFORGE_BENCH_LTO STREQUAL "" OR
+           NOT MATHFORGE_BENCH_ALGORITHM MATCHES "^(geodetic_to_ecef|normalized_geodetic|wrap_signed)$" OR
+           NOT MATHFORGE_BENCH_ALGORITHM_INLINE MATCHES "^(default|noinline|forced)$")
+            message(FATAL_ERROR "Select one ECEF algorithm, a valid inlining mode and an explicit LTO mode")
+        endif()
+        if(MATHFORGE_BENCH_ALGORITHM_INLINE STREQUAL "forced" AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+            message(FATAL_ERROR "Forced cross-unit algorithm studies require Clang")
+        endif()
+        string(TOUPPER "${MATHFORGE_BENCH_ALGORITHM_INLINE}" algorithm_mode)
+        target_compile_definitions(mathforge_bench PRIVATE
+            "MF_ALGORITHM_TARGET_${MATHFORGE_BENCH_ALGORITHM}=1" "MF_ALGORITHM_${algorithm_mode}=1")
+        target_compile_options(mathforge_bench PRIVATE -include "${PROJECT_SOURCE_DIR}/benchmarks/algorithm_inline.hpp")
+        mathforge_inline_remarks(mathforge_bench)
+        set(algorithm_metadata "algorithm=${MATHFORGE_BENCH_ALGORITHM}\nalgorithm_inline=${MATHFORGE_BENCH_ALGORITHM_INLINE}\n")
     endif()
     if(MATHFORGE_PROFILE STREQUAL "portable")
         set(level O2)
@@ -51,7 +79,7 @@ function(mathforge_compiler_study)
     string(SHA256 sources "${manifest}")
     file(SHA256 "${CMAKE_CXX_COMPILER}" compiler_hash)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/compiler-study.txt" CONTENT
-"${lto_metadata}inline=${MATHFORGE_BENCH_INLINE}
+"${lto_metadata}${algorithm_metadata}inline=${MATHFORGE_BENCH_INLINE}
 level=${level}
 sources_sha256=${sources}
 compiler_path=${CMAKE_CXX_COMPILER}
