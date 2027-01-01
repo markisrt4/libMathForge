@@ -112,37 +112,73 @@ template <class T, Size width> T robust(const T* v) {
     }
 }
 
-enum class Method { robust, scaled, guarded };
+enum class Method { robust, scaled, guarded, hybrid, hybrid_unit };
+enum class Route : Size { direct, scaled, robust };
 
-template <class T, Size width, Method method> T magnitude(const T* v) {
+template <class T, Size width> T finite_scale(const T* v) {
+    T scale = 0;
+    for (Size k = 0; k < width; ++k) {
+        if (!std::isfinite(v[k])) {
+            return 0;
+        }
+        scale = std::max(scale, std::abs(v[k]));
+    }
+    return scale;
+}
+
+template <class T, Size width> Route hybrid_route(const T* v, T& scale) {
+    if (direct_safe<T, width>(v)) {
+        return Route::direct;
+    }
+    scale = finite_scale<T, width>(v);
+    return scale > 0 ? Route::scaled : Route::robust;
+}
+
+template <class T, Size width> T direct_length(const T* v) {
+    T sum = v[0] * v[0];
+    for (Size k = 1; k < width; ++k) {
+        sum += v[k] * v[k];
+    }
+    return std::sqrt(sum);
+}
+
+template <class T, Size width> T scaled_length(const T* v, T scale, T* ratios) {
+    T sum = 0;
+    for (Size k = 0; k < width; ++k) {
+        ratios[k] = v[k] / scale;
+        sum += ratios[k] * ratios[k];
+    }
+    return std::sqrt(sum);
+}
+
+// For hybrid_unit, return the denominator and numerator in the same scaled coordinates.
+template <class T, Size width, Method method> T magnitude(const T*& v, T* ratios) {
     if constexpr (method == Method::robust) {
         return robust<T, width>(v);
     } else if constexpr (method == Method::guarded) {
-        if (!direct_safe<T, width>(v)) {
-            return robust<T, width>(v);
-        }
-        T sum = v[0] * v[0];
-        for (Size k = 1; k < width; ++k) {
-            sum += v[k] * v[k];
-        }
-        return std::sqrt(sum);
+        return direct_safe<T, width>(v) ? direct_length<T, width>(v) : robust<T, width>(v);
     } else {
         T scale = 0;
-        for (Size k = 0; k < width; ++k) {
-            if (!std::isfinite(v[k])) {
+        if constexpr (method == Method::scaled) {
+            scale = finite_scale<T, width>(v);
+            if (scale == 0) {
                 return robust<T, width>(v);
             }
-            scale = std::max(scale, std::abs(v[k]));
+        } else {
+            const Route route = hybrid_route<T, width>(v, scale);
+            if (route == Route::direct) {
+                return direct_length<T, width>(v);
+            }
+            if (route == Route::robust) {
+                return robust<T, width>(v);
+            }
         }
-        if (scale == 0) {
-            return 0;
+        const T length = scaled_length<T, width>(v, scale, ratios);
+        if constexpr (method == Method::hybrid_unit) {
+            v = ratios;
+            return length;
         }
-        T sum = 0;
-        for (Size k = 0; k < width; ++k) {
-            const T ratio = v[k] / scale;
-            sum += ratio * ratio;
-        }
-        return scale * std::sqrt(sum);
+        return scale * length;
     }
 }
 
@@ -150,7 +186,8 @@ template <class T, Size width, Method method, bool normalize = true>
 void norm_pass(const T* in, T* out, Size n) {
     for (Size i = 0; i < n; ++i) {
         const T* v = in + i * width;
-        const T length = magnitude<T, width, method>(v);
+        T ratios[width];
+        const T length = magnitude<T, width, method>(v, ratios);
         if constexpr (normalize) {
             const bool valid = length > 0 && std::isfinite(length);
             for (Size k = 0; k < width; ++k) {
@@ -170,6 +207,14 @@ template <class T, Size width> Size direct_count(const void* input, Size n) {
     return count;
 }
 
+template <class T, Size width> void hybrid_counts(const void* input, Size n, Size* counts) {
+    for (Size i = 0; i < n; ++i) {
+        T scale = 0;
+        const auto route = hybrid_route<T, width>(static_cast<const T*>(input) + i * width, scale);
+        ++counts[static_cast<Size>(route)];
+    }
+}
+
 template <class T> void repeat(Size op, const void* in, void* out, Size n, Size passes) {
     // The caller observes the output buffer. Keep repeated passes opaque to the optimizer.
     using Kernel = void (*)(const T*, T*, Size);
@@ -181,7 +226,9 @@ template <class T> void repeat(Size op, const void* in, void* out, Size n, Size 
         norm_pass<T, 3, Method::robust>, norm_pass<T, 3, Method::scaled>,
         norm_pass<T, 3, Method::guarded>,
         norm_pass<T, 4, Method::robust>, norm_pass<T, 4, Method::scaled>,
-        norm_pass<T, 4, Method::guarded>};
+        norm_pass<T, 4, Method::guarded>,
+        norm_pass<T, 3, Method::hybrid>, norm_pass<T, 3, Method::hybrid_unit>,
+        norm_pass<T, 4, Method::hybrid>, norm_pass<T, 4, Method::hybrid_unit>};
     volatile Kernel invoke = kernels[op];
     for (Size i = 0; i < passes; ++i) {
         invoke(static_cast<const T*>(in), static_cast<T*>(out), n);
@@ -190,7 +237,7 @@ template <class T> void repeat(Size op, const void* in, void* out, Size n, Size 
 } // namespace
 
 extern "C" bool mf_precision(Size op, Size bytes, const void* in, void* out, Size n, Size passes) {
-    if (op >= 19 || !in || !out || !n || !passes || (bytes != 4 && bytes != 8)) {
+    if (op >= 23 || !in || !out || !n || !passes || (bytes != 4 && bytes != 8)) {
         return false;
     }
     (bytes == 4 ? repeat<float> : repeat<double>)(op, in, out, n, passes);
@@ -202,6 +249,15 @@ extern "C" Size mf_direct_count(Size bytes, Size width, const void* input, Size 
         return (bytes == 4 ? direct_count<float, 3> : direct_count<double, 3>)(input, n);
     }
     return (bytes == 4 ? direct_count<float, 4> : direct_count<double, 4>)(input, n);
+}
+
+extern "C" void mf_hybrid_counts(Size bytes, Size width, const void* input, Size n, Size* counts) {
+    std::fill_n(counts, 3, Size{0});
+    if (width == 3) {
+        (bytes == 4 ? hybrid_counts<float, 3> : hybrid_counts<double, 3>)(input, n, counts);
+    } else {
+        (bytes == 4 ? hybrid_counts<float, 4> : hybrid_counts<double, 4>)(input, n, counts);
+    }
 }
 
 extern "C" void mf_precision_limits(int* values) {
