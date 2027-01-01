@@ -4,6 +4,9 @@ set_property(CACHE MATHFORGE_BENCH_INLINE PROPERTY STRINGS off default noinline 
 
 function(mathforge_compiler_study)
     if(MATHFORGE_BENCH_INLINE STREQUAL "off")
+        if(NOT MATHFORGE_BENCH_LTO STREQUAL "")
+            message(FATAL_ERROR "Explicit LTO studies require MATHFORGE_BENCH_INLINE=default, noinline or forced")
+        endif()
         return()
     endif()
     if(NOT MATHFORGE_BENCH_INLINE MATCHES "^(default|noinline|forced)$" OR
@@ -31,6 +34,10 @@ function(mathforge_compiler_study)
     else()
         set(level O3)
     endif()
+    if(NOT MATHFORGE_BENCH_LTO STREQUAL "")
+        mathforge_lto_study("${level}")
+        set(lto_metadata "lto=${MATHFORGE_BENCH_LTO}\n")
+    endif()
     file(GLOB_RECURSE inputs CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}"
         "include/*.hpp" "src/*.cpp" "src/*.hpp" "benchmarks/*.cpp" "benchmarks/*.hpp"
         "cmake/*.cmake")
@@ -44,7 +51,7 @@ function(mathforge_compiler_study)
     string(SHA256 sources "${manifest}")
     file(SHA256 "${CMAKE_CXX_COMPILER}" compiler_hash)
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/compiler-study.txt" CONTENT
-"inline=${MATHFORGE_BENCH_INLINE}
+"${lto_metadata}inline=${MATHFORGE_BENCH_INLINE}
 level=${level}
 sources_sha256=${sources}
 compiler_path=${CMAKE_CXX_COMPILER}
