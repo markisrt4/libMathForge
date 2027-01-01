@@ -8,7 +8,7 @@ from pathlib import Path
 
 from comparative import compare
 from reporting import summarize
-from run import WORKLOADS, build_evidence
+from run import GEOMETRIC, WORKLOADS, build_evidence
 
 
 def qualify(source, cmake, compiler, sdk):
@@ -65,7 +65,12 @@ def qualify(source, cmake, compiler, sdk):
             variants = summary["variants"]
             if len(variants) != 2:
                 raise RuntimeError("Missing comparative variants")
+            if {v["profile"] for v in variants.values()} != {"portable", "auto-vectorized"}:
+                raise RuntimeError("Unexpected comparison profiles")
             for variant in variants.values():
+                if workload in GEOMETRIC and (variant["backend"], variant["isa"]) != (
+                        "compiler", "compiler-baseline"):
+                    raise RuntimeError("Geometric workload mislabeled as scan dispatch")
                 if variant["accepted"] != 2 or variant["rejected"] != 0:
                     raise RuntimeError("Unexpected trial counts")
             if variants[summary["portable_baseline"]]["native_speedup"] != 1.0:

@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 import worker
 import worker_client
-from run import MAX_PASSES, MAX_SIZE, WORKLOADS
+from run import GEOMETRIC, MAX_PASSES, MAX_SIZE, WORKLOADS
 from worker_client import Worker, WorkerError
 
 MODULE = None
@@ -42,6 +42,18 @@ class ProtocolTest(unittest.TestCase):
     def rejected_batch(self):
         self.assertIn("error", self.send("batch", workload="scan", passes=1))
         self.native.mf_batch.assert_not_called()
+
+    def test_workload_indices_and_units(self):
+        names = ("scan", "summary", "rotation", "covariance", "mercator", "quaternion_compose",
+                 "slerp_general", "slerp_near_parallel", "covariance_rotation", "frame_transform",
+                 "segment_distance")
+        self.assertEqual(WORKLOADS, names)
+        self.ready()
+        for index, name in enumerate(names):
+            with self.subTest(workload=name):
+                reply = self.send("batch", workload=name, passes=3)
+                self.native.mf_batch.assert_called_with(index, 3)
+                self.assertEqual(reply["result"]["processed_items"], 51)
 
     def test_initialization_reads_loaded_identity(self):
         fields = {"state": "complete", "fingerprint": "worker", "compiler": "Clang",
@@ -217,6 +229,14 @@ class LifecycleTest(unittest.TestCase):
             self.assertEqual(client.select("scalar"), expected)
             self.assertTrue(client.parity())
             self.assertEqual(client.batch("scan", 2, scan_target="scalar")["actual"], expected)
+
+    def test_geometric_fixture_wrap_and_reprepare(self):
+        with Worker(MODULE) as client:
+            for size in (1025, 1, 1024):
+                client.prepare(size)
+                self.assertTrue(client.parity())
+                for name in GEOMETRIC:
+                    self.assertEqual(client.batch(name, 2)["processed_items"], size * 2)
 
     def test_independent_persistent_workers(self):
         with Worker(MODULE) as first, Worker(MODULE) as second:

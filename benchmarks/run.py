@@ -29,6 +29,13 @@ MAX_SIZE = 1048576
 MAX_PASSES = 65536
 
 
+def execution_labels(workload, selection):
+    """Only scan-related workloads inherit the scan selector's backend and ISA."""
+    if workload in SCANNING:
+        return selection["backend"], selection["isa"]
+    return "compiler", "compiler-baseline"
+
+
 def load_module(path):
     """Describe the private native ABI without importing the Python bindings."""
     module = ctypes.CDLL(str(path.resolve()))
@@ -99,10 +106,10 @@ def collect(module, args):
             if not module.mf_parity():
                 raise RuntimeError(f"Parity failed for {size} samples on {isa}")
             for name in SCANNING if requested else WORKLOADS:
+                labels = execution_labels(name, {"backend": backend, "isa": isa})
                 row = {"workload": name, "size": size, "passes": args.passes, "parity": True,
                        "selection": requested or "default",
-                       "backend": backend if name in SCANNING else "compiler",
-                       "isa": isa if name in SCANNING else "compiler-baseline"}
+                       "backend": labels[0], "isa": labels[1]}
                 if args.check:
                     if not module.mf_batch(WORKLOADS.index(name), 2):
                         raise RuntimeError(f"{name} batch failed")

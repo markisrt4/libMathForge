@@ -11,12 +11,12 @@ from pathlib import Path
 if __package__:
     from .deployment import python_identity
     from .reporting import PLATFORM_VERSION, concise, summarize, trial_counts
-    from .run import MAX_PASSES, MAX_SIZE, SCAN_TARGETS, SCANNING, WORKLOADS, build_evidence, scan_request
+    from .run import MAX_PASSES, MAX_SIZE, SCAN_TARGETS, WORKLOADS, build_evidence, execution_labels, scan_request
     from .worker_client import RequestError, Worker, WorkerError
 else:
     from deployment import python_identity
     from reporting import PLATFORM_VERSION, concise, summarize, trial_counts
-    from run import MAX_PASSES, MAX_SIZE, SCAN_TARGETS, SCANNING, WORKLOADS, build_evidence, scan_request
+    from run import MAX_PASSES, MAX_SIZE, SCAN_TARGETS, WORKLOADS, build_evidence, execution_labels, scan_request
     from worker_client import RequestError, Worker, WorkerError
 
 
@@ -169,11 +169,11 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
                 selection = {"module": str(path), "requested": requested, "available_targets": available}
             else:
                 selected = worker.select()
+            backend, isa = execution_labels(workload, selected)
             variants[variant] = {
                 **evidence, **selection, "native_identity": worker.info.get("native_identity"),
                 "pid": worker.info["pid"], "scan_selection": selected,
-                "backend": selected["backend"] if workload in SCANNING else "compiler",
-                "isa": selected["isa"] if workload in SCANNING else "compiler-baseline",
+                "backend": backend, "isa": isa,
                 "worker_placement": None,
             }
             invocation = Invocation(worker, variant, workload, passes, config, log, target)

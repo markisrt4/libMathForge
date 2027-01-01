@@ -6,11 +6,11 @@ from statistics import median
 
 if __package__:
     from .deployment import reconcile_group
-    from .run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS, scan_request
+    from .run import MAX_PASSES, MAX_SIZE, WORKLOADS, execution_labels, scan_request
     from .worker_client import valid_batch
 else:
     from deployment import reconcile_group
-    from run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS, scan_request
+    from run import MAX_PASSES, MAX_SIZE, WORKLOADS, execution_labels, scan_request
     from worker_client import valid_batch
 
 
@@ -107,7 +107,7 @@ def identity(variants, workload):
                 "Missing build or backend identity")
         builds.add((*key, profile["compiler_target"], profile["mathforge"]))
         scan = variant["scan_selection"]
-        actual = (scan["backend"], scan["isa"]) if workload in SCANNING else ("compiler", "compiler-baseline")
+        actual = execution_labels(workload, scan)
         require(actual == (variant["backend"], variant["isa"]), "Inconsistent backend or ISA")
         if portable(profile) or (explicit and name == "scalar"):
             require(scan == {"backend": "portable", "isa": "scalar"}, "Invalid portable selection")
