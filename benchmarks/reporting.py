@@ -136,8 +136,8 @@ def precision_baseline(report, replay=None):
         metrics = errors(values, expected, FORMATS[fmt])
         recorded = probe["errors"]
         fields = LEGACY_ERRORS if historical else metrics.keys()
-        require(recorded.keys() == fields and all(type(recorded[k]) is type(metrics[k])
-                                                  and recorded[k] == metrics[k] for k in fields)
+        require(isinstance(recorded, dict) and recorded.keys() == fields
+                and all(type(recorded[k]) is type(metrics[k]) and recorded[k] == metrics[k] for k in fields)
                 and consistent(name, domain, FORMATS[fmt], n, metrics, values, expected),
                 "Invalid precision errors")
         if replay is not None:

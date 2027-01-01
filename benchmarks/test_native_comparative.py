@@ -50,6 +50,25 @@ def qualify(source, cmake, compiler, sdk):
             summary = summarize(restored)
             if summary != restored["summary"] or summary["precision_baseline"] != "fp64":
                 raise RuntimeError("Precision comparison failed offline validation")
+            if workload == "range_normalize":
+                historical = json.loads(json.dumps(restored))
+                for variant in historical["variants"].values():
+                    probe = variant["precision"]
+                    probe["errors"] = {key: probe["errors"][key] for key in (
+                        "components", "nonfinite", "max_absolute", "max_absolute_decimal",
+                        "max_relative", "max_ulp")}
+                historical.pop("summary")
+                if summarize(historical) != summary:
+                    raise RuntimeError("Historical rounding metrics were not reconstructed")
+                fabricated = restored["variants"]["fp32"]["precision"]["errors"]
+                fabricated["unexpected_zero"] += 1
+                try:
+                    summarize(restored)
+                except ValueError:
+                    pass
+                else:
+                    raise RuntimeError("Corrupted rounding evidence accepted")
+                fabricated["unexpected_zero"] -= 1
             rows = summary["variants"]
             if rows["fp64"]["buffer_bytes"] != 2 * rows["fp32"]["buffer_bytes"]:
                 raise RuntimeError("Precision working sets differ in element count")
