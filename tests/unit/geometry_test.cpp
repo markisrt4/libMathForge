@@ -44,3 +44,22 @@ TEST(Geometry, ShortestSlerp) {
     EXPECT_THROW((Quaternion{std::numeric_limits<double>::infinity(), 0, 0, 0}),
                  std::invalid_argument);
 }
+
+TEST(Geometry, GeneralSlerpFollowsShortestArc) {
+    const Quaternion start;
+    const auto end = Quaternion::from_euler(0, 0, half_pi);
+    const Quaternion opposite{-end.w(), -end.x(), -end.y(), -end.z()};
+    for (const auto& target : {end, opposite}) {
+        for (const double fraction : {0.0, 0.25, 0.75, 1.0}) {
+            const auto expected = Quaternion::from_euler(0, 0, fraction * half_pi);
+            const auto actual = start.slerp(target, fraction);
+            EXPECT_NEAR(actual.w(), expected.w(), 1e-12);
+            EXPECT_NEAR(actual.x(), expected.x(), 1e-12);
+            EXPECT_NEAR(actual.y(), expected.y(), 1e-12);
+            EXPECT_NEAR(actual.z(), expected.z(), 1e-12);
+        }
+    }
+    for (const double invalid : {-0.1, std::numeric_limits<double>::quiet_NaN()}) {
+        EXPECT_THROW(static_cast<void>(start.slerp(end, invalid)), std::invalid_argument);
+    }
+}
