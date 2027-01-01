@@ -186,20 +186,46 @@ def reference_rank(value, fmt):
     return -steps if value < 0 else steps
 
 
+def rounded_decimal(steps, fmt):
+    """Decode the already rounded rank without a Decimal-to-double rounding step."""
+    bits = abs(steps).to_bytes(struct.calcsize(fmt), "big")
+    value = struct.unpack(">" + fmt, bits)[0]
+    return D.from_float(-value if steps < 0 else value)
+
+
 def errors(values, expected, fmt):
     absolute, relative, ulps = [], [], []
+    adjusted_absolute, adjusted_relative = [], []
+    correct = rounds_to_zero = unexpected_zero = 0
     for actual, ref in zip(values, expected, strict=True):
+        target = reference_rank(ref, fmt)
+        rounds_to_zero += int(ref != 0 and target == 0)
         if not math.isfinite(actual):
             continue
-        delta = abs(D.from_float(actual) - ref)
+        observed = D.from_float(actual)
+        delta = abs(observed - ref)
         absolute.append(delta)
         if ref:
             relative.append(float(delta / abs(ref)))
-        ulps.append(abs(rank(actual, fmt) - reference_rank(ref, fmt)))
-    return {"components": len(expected), "nonfinite": len(expected) - len(absolute),
+        distance = abs(rank(actual, fmt) - target)
+        ulps.append(distance)
+        correct += int(distance == 0)
+        unexpected_zero += int(actual == 0 and target != 0)
+        rounded = rounded_decimal(target, fmt)
+        difference = abs(observed - rounded)
+        adjusted_absolute.append(float(difference))
+        if rounded:
+            adjusted_relative.append(float(difference / rounded.copy_abs()))
+    total = len(expected)
+    return {"components": total, "nonfinite": total - len(absolute),
             "max_absolute": float(max(absolute)) if absolute else None,
-            "max_absolute_decimal": str(max(absolute)) if absolute else None, "max_relative": max(relative, default=None),
-            "max_ulp": max(ulps, default=None)}
+            "max_absolute_decimal": str(max(absolute)) if absolute else None,
+            "max_relative": max(relative, default=None), "max_ulp": max(ulps, default=None),
+            "correctly_rounded_count": correct,
+            "correctly_rounded_fraction": correct / total if total else None,
+            "nonzero_rounded_to_zero": rounds_to_zero, "unexpected_zero": unexpected_zero,
+            "max_rounding_adjusted_absolute": max(adjusted_absolute, default=None),
+            "max_rounding_adjusted_relative": max(adjusted_relative, default=None)}
 
 
 def consistent(name, domain, fmt, size, metrics, values, expected):

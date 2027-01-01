@@ -96,7 +96,11 @@ def explicit_scan(variants, workload):
     require(len(pids) == len(variants), "Expected isolated candidate workers")
 
 
-def precision_baseline(report):
+LEGACY_ERRORS = {"components", "nonfinite", "max_absolute", "max_absolute_decimal",
+                 "max_relative", "max_ulp"}
+
+
+def precision_baseline(report, replay=None):
     variants = report["variants"]
     name, domain, n = report["workload"], report["input_range"], report["size"]
     legacy = precision_variants(name, legacy=True)
@@ -104,6 +108,7 @@ def precision_baseline(report):
     require(set(variants) == set(plan) and (domain in EXPONENTS or (name in NORMS and domain in RANGES)),
             "Invalid precision comparison")
     baseline = variants["fp64"]
+    historical = set(baseline["precision"]["errors"]) == LEGACY_ERRORS
     width, components = SHAPES[name]
     pids = set()
     for label, variant in variants.items():
@@ -129,8 +134,14 @@ def precision_baseline(report):
         require(len(values) == len(expected) and all(type(v) is float and math.isfinite(v) for v in values),
                 "Missing finite precision observations")
         metrics = errors(values, expected, FORMATS[fmt])
-        require(probe["errors"] == metrics and consistent(name, domain, FORMATS[fmt], n, metrics, values, expected),
+        recorded = probe["errors"]
+        fields = LEGACY_ERRORS if historical else metrics.keys()
+        require(recorded.keys() == fields and all(type(recorded[k]) is type(metrics[k])
+                                                  and recorded[k] == metrics[k] for k in fields)
+                and consistent(name, domain, FORMATS[fmt], n, metrics, values, expected),
                 "Invalid precision errors")
+        if replay is not None:
+            replay[label] = metrics
     require(len(pids) == len(plan), "Expected separate precision workers")
     return "fp64"
 
@@ -227,7 +238,8 @@ def _summarize(report):
             "Invalid trial configuration")
     variants = report["variants"]
     research = workload in SHAPES
-    baseline = precision_baseline(report) if research else identity(variants, workload)
+    replay = {}
+    baseline = precision_baseline(report, replay) if research else identity(variants, workload)
     samples = {name: [] for name in variants}
     counts = trial_counts(report)
     affinities = set()
@@ -263,7 +275,8 @@ def _summarize(report):
         }
         if research:
             probe = variant["precision"]
-            summary[name].update({k: probe[k] for k in ("format", "range", "scale_exponent", "buffer_bytes", "errors")})
+            summary[name].update({k: probe[k] for k in ("format", "range", "scale_exponent", "buffer_bytes")})
+            summary[name]["errors"] = replay[name]
             if workload in NORMS:
                 robust = median(sample[0] for sample in samples[probe["format"]])
                 summary[name].update(method=probe["method"], routing=probe.get("routing"),
