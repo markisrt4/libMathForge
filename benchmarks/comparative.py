@@ -9,11 +9,13 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 if __package__:
+    from .precision import EXPONENTS, FORMATS, SHAPES
     from .deployment import python_identity
     from .reporting import PLATFORM_VERSION, concise, summarize, trial_counts
     from .run import MAX_PASSES, MAX_SIZE, SCAN_TARGETS, WORKLOADS, build_evidence, execution_labels, scan_request
     from .worker_client import RequestError, Worker, WorkerError
 else:
+    from precision import EXPONENTS, FORMATS, SHAPES
     from deployment import python_identity
     from reporting import PLATFORM_VERSION, concise, summarize, trial_counts
     from run import MAX_PASSES, MAX_SIZE, SCAN_TARGETS, WORKLOADS, build_evidence, execution_labels, scan_request
@@ -116,21 +118,29 @@ def associate(report, log, config, workload):
 
 def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
             interleaved=True, cooldown_celsius=None, cooldown_seconds=30, max_retries=0,
-            timeout=30, targets=None):
+            timeout=30, targets=None, domain=None):
     """Collect one workload across builds or isolated selections of one dispatch build."""
     paths = [Path(module).resolve() for module in modules]
-    if targets is None:
+    research = workload in SHAPES
+    if domain is not None and not research:
+        raise ValueError("Input ranges apply only to precision workloads")
+    if research:
+        domain = "ordinary" if domain is None else domain
+        if len(paths) != 1 or targets is not None or domain not in EXPONENTS:
+            raise ValueError("Precision comparison requires one module, a valid range and no scan targets")
+        jobs = [(paths[0], None, fmt) for fmt in FORMATS]
+    elif targets is None:
         if len(paths) < 2 or len(set(paths)) != len(paths):
             raise ValueError("Supply at least two distinct module paths")
-        jobs = [(path, None) for path in paths]
+        jobs = [(path, None, None) for path in paths]
     else:
         if (len(paths) != 1 or workload != "scan" or "scalar" not in targets
                 or len(targets) < 2 or len(set(targets)) != len(targets)):
             raise ValueError("Explicit scans require one module, scalar and distinct SIMD targets")
-        jobs = [(paths[0], target) for target in targets]
+        jobs = [(paths[0], target, None) for target in targets]
         for target in targets:
             scan_request(target)
-    if workload not in WORKLOADS or type(size) is not int or not 1 <= size <= MAX_SIZE:
+    if workload not in (*WORKLOADS, *SHAPES) or type(size) is not int or not 1 <= size <= MAX_SIZE:
         raise ValueError("Invalid workload or size")
     if type(passes) is not int or not 1 <= passes <= MAX_PASSES:
         raise ValueError("Invalid passes")
@@ -145,17 +155,31 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
     log = deque()
     with ExitStack() as stack:
         shared = build_evidence(paths[0].parent) if targets is not None else None
-        for path, target in jobs:
+        if research:
+            directory = paths[0].parent
+            shared = build_evidence(directory, precision=True)
+            log_file = directory / "compiler.log"
+            shared["vectorization_remarks"] = None
+            if log_file.is_file():
+                shared["vectorization_remarks"] = [
+                    line for line in log_file.read_text(errors="replace").splitlines()
+                    if "precision.cpp:" in line and "vector" in line.lower()]
+        for path, target, fmt in jobs:
             evidence = shared if shared is not None else build_evidence(path.parent)
             profile = evidence["profile"]
             if not profile.get("effective") or not profile.get("compiler"):
                 raise ValueError(f"Missing build identity for {path}")
             if target and (profile["effective"] != "runtime-dispatch" or profile.get("backend") != "highway"):
                 raise ValueError("Explicit scans require a Highway runtime-dispatch build")
-            variant = target or str(path)
+            variant = fmt or target or str(path)
             worker = stack.enter_context(Worker(path, timeout=timeout))
-            worker.prepare(size)
             selection = {}
+            if fmt:
+                probe = worker.prepare_precision(size, workload, domain, fmt)
+                selection = {"module": str(path), "precision": probe}
+                selected = None
+            else:
+                worker.prepare(size)
             if target:
                 if worker.info.get("scan_provenance") is not True:
                     raise ValueError("Rebuild the benchmark module with scan execution provenance")
@@ -167,7 +191,7 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
                 if selected != requested:
                     raise ValueError(f"Requested {requested}, observed {selected}")
                 selection = {"module": str(path), "requested": requested, "available_targets": available}
-            else:
+            elif not fmt:
                 selected = worker.select()
             backend, isa = execution_labels(workload, selected)
             variants[variant] = {
@@ -194,6 +218,8 @@ def compare(modules, workload, *, size, passes=8, warmups=3, repetitions=5,
             "resource_scope": "controller process only", "affinity_scope": "observer only",
             "variants": variants, "attempts": attempts}
 
+    if research:
+        evidence["input_range"] = domain
     evidence["trial_counts"] = trial_counts(evidence)
     evidence["summary"] = None
     if evidence["complete"]:
@@ -209,7 +235,8 @@ def main():
     parser.add_argument("modules", nargs="+", type=Path)
     parser.add_argument("--targets", choices=tuple(SCAN_TARGETS), nargs="+",
                         help="one runtime-dispatch module: scalar plus guarded SIMD scan candidates")
-    parser.add_argument("--workload", choices=WORKLOADS, required=True)
+    parser.add_argument("--workload", choices=(*WORKLOADS, *SHAPES), required=True)
+    parser.add_argument("--input-range", dest="domain", choices=tuple(EXPONENTS))
     parser.add_argument("--size", type=int, required=True)
     parser.add_argument("--passes", type=int, default=8)
     parser.add_argument("--warmups", type=int, default=3)

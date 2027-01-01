@@ -54,13 +54,15 @@ def load_module(path):
     return module
 
 
-def build_evidence(directory):
+def build_evidence(directory, *, precision=False):
     """Keep the actual commands for the measured translation units."""
     (profile,) = directory.glob("mathforge-profile-*.txt")
     metadata = dict(line.split("=", 1) for line in profile.read_text().splitlines())
     commands = json.loads((directory / "compile_commands.json").read_text())
     files = {"native.cpp", "finite_scan.cpp", "descriptive.cpp", "quaternion.cpp",
              "covariance3.cpp", "mercator.cpp", "reference_frames.cpp", "segment.cpp", "spherical.cpp"}
+    if precision:
+        files.add("precision.cpp")
     flags = {Path(row["file"]).name: row["command"] for row in commands
              if Path(row["file"]).name in files}
     if flags.keys() != files:

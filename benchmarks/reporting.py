@@ -5,10 +5,12 @@ from pathlib import Path
 from statistics import median
 
 if __package__:
+    from .precision import EXPONENTS, FORMATS, PERIOD, SHAPES, errors, fixture, oracle
     from .deployment import reconcile_group
     from .run import MAX_PASSES, MAX_SIZE, WORKLOADS, execution_labels, scan_request
     from .worker_client import valid_batch
 else:
+    from precision import EXPONENTS, FORMATS, PERIOD, SHAPES, errors, fixture, oracle
     from deployment import reconcile_group
     from run import MAX_PASSES, MAX_SIZE, WORKLOADS, execution_labels, scan_request
     from worker_client import valid_batch
@@ -92,6 +94,34 @@ def explicit_scan(variants, workload):
     require(len(pids) == len(variants), "Expected isolated candidate workers")
 
 
+def precision_baseline(report):
+    variants = report["variants"]
+    name, domain, n = report["workload"], report["input_range"], report["size"]
+    require(set(variants) == set(FORMATS) and domain in EXPONENTS, "Invalid precision comparison")
+    baseline = variants["fp64"]
+    width, components = SHAPES[name]
+    expected = oracle(name, fixture(width, domain), n, 180)
+    pids = set()
+    for fmt, variant in variants.items():
+        pids.add(count(variant["pid"], 1))
+        require(all(variant[k] == baseline[k] for k in ("profile", "module", "commands"))
+                and variant["commands"]["precision.cpp"] and variant["module"]
+                and variant["scan_selection"] is None and "requested" not in variant
+                and (variant["backend"], variant["isa"]) == execution_labels(name, None),
+                "Mismatched precision build or selection")
+        probe = variant["precision"]
+        elements = width*n + components*(1 if name == "fp_statistics" else n)
+        require(probe["format"] == fmt and probe["range"] == domain and probe["fixture_period"] == PERIOD
+                and probe["buffer_bytes"] == elements * (4 if fmt == "fp32" else 8),
+                "Mismatched precision fixture")
+        values = probe["observed"]
+        require(len(values) == len(expected) and all(type(v) is float and math.isfinite(v) for v in values),
+                "Missing finite precision observations")
+        require(probe["errors"] == errors(values, expected, FORMATS[fmt]), "Invalid precision errors")
+    require(len(pids) == 2, "Expected separate precision workers")
+    return "fp64"
+
+
 def identity(variants, workload):
     require(len(variants) >= 2, "Expected at least two variants")
     explicit = any("requested" in variant for variant in variants.values())
@@ -170,7 +200,7 @@ def _summarize(report):
             f"Expected a Forge Platform {PLATFORM_VERSION} schema 2 comparison")
     require(report["complete"] is True, "Incomplete comparison cannot qualify speedups")
     workload = report["workload"]
-    require(workload in WORKLOADS and count(report["size"], 1) <= MAX_SIZE
+    require(workload in (*WORKLOADS, *SHAPES) and count(report["size"], 1) <= MAX_SIZE
             and count(report["passes"], 1) <= MAX_PASSES, "Invalid workload dimensions")
     items = report["size"] * report["passes"]
     repetitions = count(report["repetitions"], 1)
@@ -183,7 +213,8 @@ def _summarize(report):
             and positive(config["interval_seconds"]) and retries <= count(report["max_retries"]),
             "Invalid trial configuration")
     variants = report["variants"]
-    baseline = identity(variants, workload)
+    research = workload in SHAPES
+    baseline = precision_baseline(report) if research else identity(variants, workload)
     samples = {name: [] for name in variants}
     counts = trial_counts(report)
     affinities = set()
@@ -200,7 +231,8 @@ def _summarize(report):
             "Inconsistent affinity, accepted trial count or retry count")
     reference = median(sample[0] for sample in samples[baseline])
     summary = {}
-    associations = reconcile_group((report.get("python_identity"), v) for v in variants.values())
+    associations = ([{} for _ in variants] if research else
+                    reconcile_group((report.get("python_identity"), v) for v in variants.values()))
     for (name, rows), deployment in zip(samples.items(), associations, strict=True):
         native, trip, overhead = zip(*rows)
         center = median(native)
@@ -216,7 +248,11 @@ def _summarize(report):
             "median_round_trip_items_per_second": median(trip),
             "median_overhead_ns": median(overhead),
         }
-    return {"portable_baseline": baseline, "variants": summary}
+        if research:
+            probe = variant["precision"]
+            summary[name].update({k: probe[k] for k in ("format", "range", "buffer_bytes", "errors")})
+            summary[name]["relative_mad"] = summary[name]["native_mad_items_per_second"] / center
+    return {("precision_baseline" if research else "portable_baseline"): baseline, "variants": summary}
 
 
 def summarize(report):
@@ -236,7 +272,10 @@ def concise(report, summary):
         return result
     fields = ("requested", "backend", "isa", "accepted", "rejected", "median_native_items_per_second",
               "native_speedup", "identity_status", "identity_eligible")
-    result["portable_baseline"] = summary["portable_baseline"]
+    baseline = "precision_baseline" if report["workload"] in SHAPES else "portable_baseline"
+    result[baseline] = summary[baseline]
+    if baseline == "precision_baseline":
+        fields += ("range", "buffer_bytes", "errors", "relative_mad")
     result["variants"] = {name: {key: row[key] for key in fields if key in row}
                           for name, row in summary["variants"].items()}
     return result
