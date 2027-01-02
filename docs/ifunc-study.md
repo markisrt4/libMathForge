@@ -94,3 +94,7 @@ Median ns/call (direct, cached, guarded, IFUNC, FMV):
 | 7 | .6352 | .6347 | .8463 | .8461 | .8452 |
 
 IFUNC and FMV approximately 33% slower than direct on this dependent increment microbenchmark; cached pointer approximately equal to direct; guarded approximately equal to IFUNC. No production adoption justified by this result. Guard is synthetic and predictable, not actual MathForge eligibility policy. Frequency and thermal state uncontrolled; no cross-platform or real-kernel conclusions. Raw source and evidence retained locally in mathforge-dispatch-controlled.qbSGmprx. Preserve benchmark source before cleanup; investigate representative kernels and SDK loading next. Do not cache execution authorization across calls.
+
+### Reference reproduction (MF-O06b.4)
+
+All three frozen source hashes verified. At a7bcba0, committed sources rebuilt on Android with Clang 21.1.8; two local hidden IFUNC symbols and IRELATIVE relocations, genuine conditional guard, parity PASS. CPU 6 medians ns/call: direct .6355, cached .6351, guarded .8461, IFUNC .8460, FMV .8462. All within 0.16% of original CPU 6 medians. Manual opt-in reference documented under benchmarks/research/dispatch. Initial dispatch study complete; cross-platform and production qualification remain open.
