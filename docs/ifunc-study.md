@@ -165,3 +165,22 @@ Android executable with separate TUs, O3 PIC hidden no LTO: build and all 60 num
 ### Runtime selection (MF-O06c.2b)
 
 Retained address references generate two IRELATIVE slots; address references themselves point to four-instruction IPLT stubs (ADRP/LDR/ADD/BR). Specialized FMV wrapper tail-branches directly to DOTPROD-4. Initial inspection lacked symbol references, then executable discovery incorrectly assumed an empty dlpi_name; corrected using AT_PHDR matching dlpi_phdr. Final probe on CPUs 0 and 6 passed: slot 0x5970 resolved to DOTPROD-4 offset 0xf48; slot 0x5978 resolved to specialized FMV wrapper offset 0xf0c. Distinct load bases 0x57ecd2c000 and 0x6423f3c000, both exit zero. Evidence mathforge-fmv-selection.QPfVuZjB/selection-fixed.log. Selection verified for this executable, not a general Android compatibility guarantee. Next compare separate native call loops using identical kernel bodies.
+
+### Matched numerical dispatch timing (MF-O06c.2c)
+
+Separate native call loops, O3 PIC hidden no LTO, identical intended DOTPROD-4 body, 15 rotating measured rounds plus warmup, CPUs 0 and 6. Build, checksum parity and benchmark passed on both. Direct BL, cached BLR (acquisition once per batch), guarded BL, IFUNC and FMV BL to linkage stubs; two IRELATIVE slots. Median overhead percentages relative to direct, columns cached/guarded/IFUNC/FMV:
+
+| n | CPU 0 | CPU 6 |
+|---:|---|---|
+|0|3.90/19.12/15.29/23.09|-0.14/16.56/16.54/33.09|
+|1|2.57/12.66/10.14/13.49|0.01/16.63/16.71/33.28|
+|16|2.98/15.04/11.96/21.07|0.12/16.70/16.71/33.38|
+|32|2.65/12.83/10.08/20.08|-0.08/16.63/16.63/33.30|
+|64|1.75/9.97/7.74/10.01|0.81/16.87/16.36/31.16|
+|128|1.23/7.63/5.64/7.42|1.68/13.77/13.62/25.13|
+|256|1.31/4.99/3.67/5.23|1.80/10.88/9.81/18.97|
+|1024|0.31/1.57/1.26/1.57|3.27/2.08/-0.13/2.48|
+|4096|-0.03/0.39/0.32/5.02|1.36/1.80/2.25/14.32|
+|65536|-0.69/-0.78/-0.88/-0.76|-0.04/-0.04/0.06/0.03|
+
+CPU6 n=16 medians 1.385/1.387/1.617/1.617/1.848 ns (direct/cached/guarded/IFUNC/FMV), MAD <=0.002 ns. FMV n=4096 regression on both CPUs unexplained; do not attribute solely to wrapper. Frequency/thermal uncontrolled; hot buffers, predictable guard, one device. Runtime selection confirmed in preceding executable but not this timing executable. Preliminary recommendation: no Android production IFUNC adoption based on current evidence; retain portable policy and investigate cached implementation pointers subject to eligibility. Evidence mathforge-numerical-timing.hn5FXmpT. Source SHA256 bench.cpp d4e40ba9e6e56d5e274091ded47a76cd701e2ba531a268f9fb201e8dd21a92d5; loops.cpp 7cb14304c7c5a9a5ad5931c71db675f1e3d501f3270b16ddc428070f4483aa8b. Preserve sources and verify timing executable selection before closing.
