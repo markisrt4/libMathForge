@@ -123,3 +123,20 @@ DOTPROD peaks at 42.65x scalar, 1.43x auto at N=1024; auto wins at N=4096 and 65
 ### Main-loop assembly inspection (MF-O06c.1c)
 
 Scalar uses one MADD accumulator per element. Baseline auto-vectorized main loop processes 32 elements with eight independent vector accumulators (SMULL/SMULL2 and SADDW/SADDW2). Explicit NEON processes 16 with one accumulator and two dependent SADALP updates; explicit DOTPROD processes 16 with one SDOT accumulator. Both intrinsic functions contain compiler-generated vectorized remainder paths whose 32-element loops are unreachable after the main loop leaves fewer than 16 elements. Object text sizes scalar 76, auto 380, NEON 476, DOTPROD 376 bytes. Assembly confirms dependency structure, not its isolated causal contribution to timing. Next compare auto DOTPROD and multiple independent explicit accumulators.
+
+### Accumulator scaling (MF-O06c.1d)
+
+CPU 6, Clang O3, all four configurations passed parity; assembly confirms independent SDOT destinations. Normalized speedups versus each run's scalar baseline:
+
+| N | Auto DOTPROD (4 run) | Explicit 1 | Explicit 2 | Explicit 4 | Explicit 8 |
+|---:|---:|---:|---:|---:|---:|
+|16|1.750|3.513|3.341|3.508|3.513|
+|32|6.159|7.190|7.297|7.185|5.394|
+|64|16.030|10.196|16.066|18.700|9.361|
+|128|23.016|18.391|23.014|34.519|34.508|
+|256|41.515|28.873|41.509|55.341|55.306|
+|1024|66.333|42.053|63.569|82.986|81.895|
+|4096|57.685|28.608|56.747|87.157|86.411|
+|65536|43.867|24.369|43.711|43.622|43.616|
+
+Four accumulators at N=4096: 33.669 ns vs baseline auto 93.699 ns (2.78x), auto DOTPROD 50.870 ns (1.51x). Object text auto-dot 292, explicit 1/2/4/8 416/448/484/572 bytes. Absolute baseline shifts between runs; compare within-run ratios provisionally, then collect all candidates in one rotating schedule with dispersion and thermal/frequency evidence. Four is a promising candidate, not a qualified preference. Raw evidence mathforge-dot-accumulators.5HwBsEwj. No FMV timing yet.
