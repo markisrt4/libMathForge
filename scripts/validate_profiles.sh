@@ -48,9 +48,27 @@ if [[ $# -gt 0 ]]; then
         grep -Fxq "effective=$profile" "$report"
         grep -q '^provider=ForgePlatform-0\.4\.' "$report"
         commands="$work/sdk-$profile/compile_commands.json"
+        # Check the DSP translation unit itself, not merely another library.
+        dsp_commands="$work/sdk-$profile/dsp-command.txt"
+        "${PYTHON:-python3}" - "$commands" >"$dsp_commands" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+entries = json.loads(Path(sys.argv[1]).read_text())
+matches = [entry for entry in entries
+           if Path(entry["file"]).as_posix().endswith("/src/dsp/phase.cpp")]
+if len(matches) != 1:
+    raise SystemExit("Expected exactly one DSP phase compilation entry")
+entry = matches[0]
+print(entry["command"] if "command" in entry else " ".join(entry["arguments"]))
+PYTHON
+
         if grep -Eq '^compiler=(GNU|Clang|AppleClang) ' "$report"; then
             grep -q -- '-ffp-contract=off' "$commands"
             grep -q -- '-fno-fast-math' "$commands"
+            grep -q -- '-ffp-contract=off' "$dsp_commands"
+            grep -q -- '-fno-fast-math' "$dsp_commands"
             if grep -Eq -- '-ffast-math|-Ofast|-march=native|-mcpu=native|-mavx|-mfma' "$commands"; then
                 echo "Unsafe baseline flags in $profile" >&2
                 exit 1
@@ -58,8 +76,11 @@ if [[ $# -gt 0 ]]; then
             if [[ "$profile" == auto-vectorized || "$profile" == diagnostic ]]; then
                 grep -Eq -- '-fopt-info-vec-optimized|-Rpass=loop-vectorize' "$commands"
                 grep -Eq -- '-fopt-info-vec-missed|-Rpass-missed=loop-vectorize' "$commands"
+                grep -Eq -- '-fopt-info-vec-optimized|-Rpass=loop-vectorize' "$dsp_commands"
+                grep -Eq -- '-fopt-info-vec-missed|-Rpass-missed=loop-vectorize' "$dsp_commands"
                 if grep -Eq "^compiler=(Clang|AppleClang) " "$report"; then
                     grep -q slp-vectorizer "$commands"
+                    grep -q slp-vectorizer "$dsp_commands"
                 fi
             fi
         fi
