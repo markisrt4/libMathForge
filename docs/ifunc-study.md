@@ -102,3 +102,20 @@ All three frozen source hashes verified. At a7bcba0, committed sources rebuilt o
 ## Numerical workload feasibility (MF-O06c.1a)
 
 Android runtime API 37, Clang 21.1.8 targeting API 24. Separate baseline armv8-a caller and armv8.2-a+dotprod implementation compiled and linked without LTO. OS HWCAP_ASIMDDP present. Explicit vdotq_s32 produced SDOT v0.4s, v1.16b, v2.16b followed by ADDV reduction; exact signed integer parity passed all 256 deterministic 16-element fixtures. Raw evidence: mathforge-dotprod.5ysSAw7I. This establishes instruction feasibility, not throughput or FMV specialization performance. Integer dot product is an isolated research workload, not an existing public DSP API.
+
+### Preliminary integer dot kernel comparison (MF-O06c.1b)
+
+Clang 21.1.8 O3 no LTO, CPU 6 pinned, hot repeated buffers, common function-pointer call mechanism. Scalar vectorization disabled; auto and explicit NEON armv8-a; explicit DOTPROD armv8.2-a+dotprod. SDOT present, all parity checks passed. Median ns/call:
+
+| N | Scalar | Auto | NEON | DOTPROD |
+|---:|---:|---:|---:|---:|
+|16|4.440|2.535|1.058|1.058|
+|32|9.133|1.687|1.054|1.054|
+|64|23.650|2.320|2.109|2.109|
+|128|58.268|3.444|2.952|2.952|
+|256|140.038|5.958|6.423|4.639|
+|1024|629.707|21.160|45.300|14.763|
+|4096|2587.765|82.699|261.897|90.472|
+|65536|41822.344|1299.635|5143.438|1709.948|
+
+DOTPROD peaks at 42.65x scalar, 1.43x auto at N=1024; auto wins at N=4096 and 65536. Tiny measurements require assembly inspection and repetition; no dispersion reported, no frequency/thermal control, no FMV measured. Investigate compiler loop unrolling and accumulator dependencies; compare auto-vectorization with DOTPROD enabled and matched multiple-accumulator variants before drawing ISA conclusions. Raw evidence mathforge-dot-kernels.vxYicM33. No production preference established.
