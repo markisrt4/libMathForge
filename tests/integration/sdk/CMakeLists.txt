@@ -37,6 +37,14 @@ endif()
 target_link_libraries(statistics_check PRIVATE MathForge::Statistics)
 add_test(NAME statistics_sdk COMMAND statistics_check)
 
+add_executable(dsp_check dsp.cpp)
+target_link_libraries(dsp_check PRIVATE MathForge::DSP)
+add_test(NAME dsp_sdk COMMAND dsp_check)
+
+add_executable(aggregate_dsp_check dsp.cpp)
+target_link_libraries(aggregate_dsp_check PRIVATE MathForge::MathForge)
+add_test(NAME aggregate_dsp_sdk COMMAND aggregate_dsp_check)
+
 foreach(component Core Geometry Geodesy Kinematics Statistics DSP MathForge)
     get_target_property(options MathForge::${component} INTERFACE_COMPILE_OPTIONS)
     get_target_property(definitions MathForge::${component} INTERFACE_COMPILE_DEFINITIONS)
