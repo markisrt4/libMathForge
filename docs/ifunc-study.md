@@ -1,0 +1,47 @@
+# MF-O06 — Indirect function dispatch study
+
+## MF-O06a feasibility
+
+This is an opt-in research protocol, not a deployment policy. Reuse the
+compiler qualification and comparative benchmark infrastructure described
+in [compiler-qualification.md](compiler-qualification.md) for subsequent
+performance work. Forge Platform compile-only capability probes do not
+establish C++ linker or loader compatibility.
+
+Record source revision, OS, architecture, compiler and linker versions,
+Android API level where applicable, and ELF inspection tool version.
+Use fresh directories under TMPDIR. Keep strict floating-point semantics
+and do not enable host-specific ISA flags globally.
+
+For each compiler, test a portable direct-call control and an explicit
+GNU IFUNC with a resolver returning a pointer to a baseline-safe function.
+The resolver must not call Forge Platform, allocate, use TLS, or depend
+on constructors. Verify numerical output and inspect the final ELF symbol
+type and relocations. Test separately in an executable, a PIC shared
+library with an external executable caller, and a static archive linked
+into an executable. Record compile, link, inspection and execution
+outcomes independently. Unsupported configurations are not passes.
+
+Separately test compiler-generated multiversioning using architecture-
+appropriate attributes, including a default implementation. Inspect
+whether the compiler actually emits IFUNC rather than assuming it does.
+Qualify Python module loading, LTO and sanitizer configurations in later
+work packages. No automatic dependency provisioning is required.
+
+Initial targets: Android/Termux AArch64, Linux x86-64 GCC and Clang,
+and Raspberry Pi 4/5 AArch64 when available. Retain portable fallback
+on unsupported toolchains.
+
+## Subsequent work
+
+- MF-O06b: native dispatch overhead, comparing direct calls, cached
+  pointers, guarded dispatch, IFUNC and compiler multiversioning.
+- MF-O06c: representative mathematical kernels with numerical parity
+  and multiple workload sizes.
+- MF-O06d: installed SDK, Python module, LTO and sanitizer compatibility.
+- MF-O06e: cross-platform qualification and adoption decision.
+
+IFUNC resolution cannot replace workload-size preferences or per-call
+hardware eligibility. Do not cache execution authorization across
+threads, affinity changes or vector-length changes. No production
+dispatch change is authorized by a feasibility or benchmark result.
