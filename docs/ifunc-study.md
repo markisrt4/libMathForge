@@ -71,3 +71,7 @@ At Android runtime API 37, Clang/LLD 21.1.8, target APIs 24 and 37, hidden targe
 ## Preliminary dispatch latency (MF-O06b.1)
 
 Android AArch64 runtime API 37, Clang 21.1.8, O2 PIC hidden visibility, no LTO, executable 52K. Nine rotating rounds of ten million dependent calls per mechanism, 450 million measured calls, parity PASS. Median ns/call (MAD): direct 0.6344 (0.0007), cached 0.6348 (0.0008), guarded 0.6343 (0.0007), explicit IFUNC 0.8462 (0.0005), FMV 0.8453 (0.0006). Both IFUNC symbols LOCAL HIDDEN with IRELATIVE. IFUNC/FMV approximately 33% slower than direct, absolute penalty about 0.21 ns/call. Guarded identical implementations may be optimized into a single computation; inspect final assembly before interpreting conditional dispatch. Scheduling/frequency uncontrolled; executable-only dependent-call microbenchmark, not actual MathForge policy or kernel performance. Raw evidence retained locally. No production adoption justified yet.
+
+### Assembly audit (MF-O06b.2)
+
+Direct kernel is ADD/RET. Guarded kernel is ADRP/ADD/LDRB WZR/RET: volatile flag read retained but selection eliminated. Its timing is invalid as a conditional dispatch comparison. Explicit resolver is 12 bytes, FMV resolver 56 bytes. CPU affinity 0-7; frequency snapshot varies across cores and does not establish benchmark residency. Exact IFUNC call-site trampoline remains to be isolated. Repeat with opaque separate-TU implementations, real conditional selection and controlled affinity where supported.
