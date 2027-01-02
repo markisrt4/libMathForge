@@ -45,3 +45,7 @@ IFUNC resolution cannot replace workload-size preferences or per-call
 hardware eligibility. Do not cache execution authorization across
 threads, affinity changes or vector-length changes. No production
 dispatch change is authorized by a feasibility or benchmark result.
+
+## Preliminary Android evidence
+
+At Android runtime API 37, Clang/LLD 21.1.8, separate objects and static archives linked into executables passed at target APIs 24, 29, 30 and 37 with R_AARCH64_IRELATIVE. Exported shared-library IFUNC with default-visible implementation crashed at all four targets. At target API 24, hiding the implementation changed the resolver from a GOT load (R_AARCH64_GLOB_DAT dependency) to PC-relative ADR and restored correct execution. Hiding only the resolver did not fix the crash. This supports but does not prove a relocation-order explanation. Keep resolver and implementations private and inspect final linked code. Older runtime APIs, archive-to-shared linkage, dlopen and Python remain unqualified. Raw evidence retained locally by maintainer.
