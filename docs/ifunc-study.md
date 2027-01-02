@@ -75,3 +75,22 @@ Android AArch64 runtime API 37, Clang 21.1.8, O2 PIC hidden visibility, no LTO, 
 ### Assembly audit (MF-O06b.2)
 
 Direct kernel is ADD/RET. Guarded kernel is ADRP/ADD/LDRB WZR/RET: volatile flag read retained but selection eliminated. Its timing is invalid as a conditional dispatch comparison. Explicit resolver is 12 bytes, FMV resolver 56 bytes. CPU affinity 0-7; frequency snapshot varies across cores and does not establish benchmark residency. Exact IFUNC call-site trampoline remains to be isolated. Repeat with opaque separate-TU implementations, real conditional selection and controlled affinity where supported.
+
+### Controlled dispatch benchmark (MF-O06b.3)
+
+Android runtime API 37, Clang/LLD 21.1.8, O2 PIC no LTO, separate implementation and dispatch translation units. All eight taskset CPU configurations passed parity. Assembly confirms guarded LDRB/CMP/conditional branch and distinct tail branches; cached loop LDR/BLR; direct BL; IFUNC and FMV calls to linker stubs, with two IRELATIVE relocations.
+
+Median ns/call (direct, cached, guarded, IFUNC, FMV):
+
+| CPU | Direct | Cached | Guarded | IFUNC | FMV |
+|---|---:|---:|---:|---:|---:|
+| 0 | .8332 | .8310 | 1.1129 | 1.1072 | 1.1076 |
+| 1 | .8297 | .8303 | 1.1070 | 1.1077 | 1.1104 |
+| 2 | .8282 | .8285 | 1.1049 | 1.1050 | 1.1045 |
+| 3 | .8292 | .8290 | 1.1056 | 1.1048 | 1.1050 |
+| 4 | .8289 | .8289 | 1.1056 | 1.1052 | 1.1054 |
+| 5 | .8293 | .8288 | 1.1051 | 1.1053 | 1.1055 |
+| 6 | .6345 | .6342 | .8454 | .8460 | .8461 |
+| 7 | .6352 | .6347 | .8463 | .8461 | .8452 |
+
+IFUNC and FMV approximately 33% slower than direct on this dependent increment microbenchmark; cached pointer approximately equal to direct; guarded approximately equal to IFUNC. No production adoption justified by this result. Guard is synthetic and predictable, not actual MathForge eligibility policy. Frequency and thermal state uncontrolled; no cross-platform or real-kernel conclusions. Raw source and evidence retained locally in mathforge-dispatch-controlled.qbSGmprx. Preserve benchmark source before cleanup; investigate representative kernels and SDK loading next. Do not cache execution authorization across calls.
