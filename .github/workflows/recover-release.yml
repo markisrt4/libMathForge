@@ -1,0 +1,36 @@
+name: Inspect interrupted publication
+run-name: Forge recovery / ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      original_run:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      request_id:
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  observe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect original publication without mutation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORIGINAL_RUN: ${{ inputs.original_run }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$ORIGINAL_RUN" =~ ^[0-9]+$ ]]
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ORIGINAL_RUN" > "$RUNNER_TEMP/publication.json"
+          jq -e '.path == ".github/workflows/publish-release.yml"' "$RUNNER_TEMP/publication.json"
+          jq '{id,head_sha,status,conclusion,run_attempt,display_title}' "$RUNNER_TEMP/publication.json"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == ("v" + env.VERSION)) | {id,tag_name,draft,prerelease,assets:[.assets[].name]}'
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" --jq '.[] | select(.ref == ("refs/tags/v" + env.VERSION))'
+          echo "Observation only. Reconcile original publication evidence before any further action."

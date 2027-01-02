@@ -50,3 +50,16 @@ def test_descriptive() -> None:
         mf.summarize([math.inf])
     with pytest.raises(ValueError):
         mf.nearest_rank([], 0.5)
+
+
+def test_statistics_wheel_scan_tail() -> None:
+    samples = [float(i) for i in range(1, 258)]
+    assert mf.summarize(samples).mean == 129
+    assert mf.nearest_rank(samples, 0.5) == 129
+    for index in (0, 127, 256):
+        invalid = samples.copy()
+        invalid[index] = math.nan
+        with pytest.raises(ValueError):
+            mf.summarize(invalid)
+        with pytest.raises(ValueError):
+            mf.nearest_rank(invalid, 0.5)

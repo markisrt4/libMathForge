@@ -1,0 +1,77 @@
+"""Exercise independently compiled profiles through the real comparative runner."""
+
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from comparative import compare
+from reporting import summarize
+from run import WORKLOADS, build_evidence
+
+
+def qualify(source, cmake, compiler, sdk):
+    """Build two native modules and qualify every workload without speed thresholds."""
+    with tempfile.TemporaryDirectory(prefix="mathforge-native-comparative-") as directory:
+        root = Path(directory)
+        modules = []
+        for profile in ("portable", "auto-vectorized"):
+            build = root / profile
+            subprocess.run([
+                cmake, "-S", source, "-B", str(build),
+                "-DCMAKE_BUILD_TYPE=Release",
+                "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+                "-DCMAKE_CXX_COMPILER=" + compiler,
+                "-DForgePlatform_DIR=" + sdk,
+                "-DMATHFORGE_PLATFORM=ON",
+                "-DMATHFORGE_HIGHWAY=OFF",
+                "-DMATHFORGE_BUILD_BENCHMARKS=ON",
+                "-DBUILD_TESTING=OFF",
+                "-DMATHFORGE_PROFILE=" + profile,
+            ], check=True)
+            subprocess.run([
+                cmake, "--build", str(build), "--target", "mathforge_bench",
+                "--parallel", "2",
+            ], check=True)
+            evidence = build_evidence(build)["profile"]
+            if evidence["effective"] != profile or evidence["requested"] != profile:
+                raise RuntimeError(f"Unexpected effective profile: {evidence}")
+            candidates = list(build.glob("mathforge_bench.*"))
+            if len(candidates) != 1:
+                raise RuntimeError(f"Expected one benchmark module: {candidates}")
+            modules.append(candidates[0])
+        for workload in WORKLOADS:
+            report = compare(modules, workload, size=257, passes=8,
+                             warmups=1, repetitions=2)
+            if not report["complete"] or "qualification_error" in report:
+                raise RuntimeError(json.dumps(report, allow_nan=False))
+            restored = json.loads(json.dumps(report, allow_nan=False))
+            summary = summarize(restored)
+            if summary != restored["summary"]:
+                raise RuntimeError("Offline summary differs")
+            if restored["python_identity"]["state"] not in ("complete", "partial", "unavailable"):
+                raise RuntimeError("Invalid observer identity")
+            for name, variant in restored["variants"].items():
+                native = variant["native_identity"]
+                profile = variant["profile"]
+                if (native["profile"] != profile["effective"]
+                        or native["compiler"] + " " + native["compiler_version"] != profile["compiler"]
+                        or native["highway_version"] or summary["variants"][name]["identity_eligible"]):
+                    raise RuntimeError("Unexpected SDK benchmark identity")
+                if native["state"] not in ("complete", "partial", "unavailable") or (
+                        bool(native["fingerprint"]) != (native["state"] == "complete")):
+                    raise RuntimeError("Inconsistent native deployment evidence")
+            variants = summary["variants"]
+            if len(variants) != 2:
+                raise RuntimeError("Missing comparative variants")
+            for variant in variants.values():
+                if variant["accepted"] != 2 or variant["rejected"] != 0:
+                    raise RuntimeError("Unexpected trial counts")
+            if variants[summary["portable_baseline"]]["native_speedup"] != 1.0:
+                raise RuntimeError("Invalid portable baseline")
+            print(f"PASS {workload}", flush=True)
+
+
+if __name__ == "__main__":
+    qualify(*sys.argv[1:])

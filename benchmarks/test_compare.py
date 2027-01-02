@@ -1,0 +1,286 @@
+"""Synthetic reports only. No clocks or platform packages required."""
+
+import copy
+import unittest
+
+from compare import compare, summarize
+from reporting import PLATFORM_VERSION, concise
+
+
+class ComparisonTest(unittest.TestCase):
+    def setUp(self):
+        row = {
+            "selection": "default", "workload": "scan", "size": 257, "passes": 2,
+            "parity": True, "backend": "portable", "isa": "scalar",
+            "affinity_before": [3], "affinity_after": [3],
+            "measurement": {
+                "config": {"warmups": 1, "repetitions": 3},
+                "trials": [{"returncode": None, "units_per_second": n} for n in (8, 10, 80)],
+            },
+        }
+        self.base = {"cpu": {}, "records": [row], "profile": {
+            "effective": "portable", "backend": "portable", "compiler": "Clang",
+            "target": "Linux/aarch64", "configuration": "Release",
+        }}
+        self.candidate = copy.deepcopy(self.base)
+        self.candidate["profile"].update(effective="runtime-dispatch", backend="highway")
+        self.row = self.candidate["records"][0]
+        self.row.update(backend="highway", isa="NEON", selection="NEON")
+
+    def test_ratio_uses_median(self):
+        self.row["measurement"]["trials"][1]["units_per_second"] = 20
+        self.candidate["records"].append({"skipped": "unsupported"})
+        result, = compare(self.base, self.candidate)
+        self.assertEqual(result["ratio"], 2)
+
+    def test_independent_observers_disagree(self):
+        for item, fingerprint in ((self.base, "A"), (self.candidate, "B")):
+            profile = item["profile"]
+            highway = "" if item is self.base else "1.4"
+            profile.update(compiler="Clang 21", highway=highway or "disabled")
+            item["python_identity"] = {"state": "complete", "fingerprint": fingerprint}
+            item["native_identity"] = {**item["python_identity"], "compiler": "Clang",
+                                       "compiler_version": "21", "profile": profile["effective"],
+                                       "highway_version": highway}
+        result, = compare(self.base, self.candidate)
+        self.assertEqual(result["identity_status"], "deployment_mismatch")
+        self.assertFalse(result["identity_eligible"])
+
+    def test_reject_unmatched_or_invalid_evidence(self):
+        for field, value in (("size", 256), ("affinity_after", [1]), ("parity", False)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                candidate = copy.deepcopy(self.candidate)
+                candidate["records"][0][field] = value
+                list(compare(self.base, candidate))
+
+    def test_reject_invalid_rates_and_trial_counts(self):
+        for value in (-1, 0, float("nan"), float("inf"), True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                candidate = copy.deepcopy(self.candidate)
+                candidate["records"][0]["measurement"]["trials"][0]["units_per_second"] = value
+                list(compare(self.base, candidate))
+        self.row["measurement"]["trials"].pop()
+        with self.assertRaises(ValueError):
+            list(compare(self.base, self.candidate))
+
+    def test_reject_unknown_or_invalid_affinity(self):
+        for affinity in (None, [], [-1], [True], [3, 3]):
+            with self.subTest(affinity=affinity), self.assertRaises(ValueError):
+                candidate = copy.deepcopy(self.candidate)
+                candidate["records"][0].update(affinity_before=affinity, affinity_after=affinity)
+                list(compare(self.base, candidate))
+
+    def test_reject_duplicate_baseline(self):
+        self.base["records"].append(copy.deepcopy(self.base["records"][0]))
+        with self.assertRaisesRegex(ValueError, "Duplicate portable baseline"):
+            list(compare(self.base, self.candidate))
+
+
+class SchemaTwoTest(unittest.TestCase):
+    def setUp(self):
+        config = {"warmups": 1, "repetitions": 1, "units_per_run": 100,
+                  "categories": ["process"], "interval_seconds": 0.1}
+        self.report = {
+            "schema": 2, "schema_version": 2, "forge_platform": PLATFORM_VERSION, "complete": True,
+            "workload": "scan", "size": 50, "passes": 2, "processed_items_per_batch": 100,
+            "warmups": 1, "repetitions": 3, "max_retries": 1, "retries_used": 1,
+            "trial_config": config, "variants": {}, "attempts": [],
+        }
+
+        def timing(ns):
+            return {"native_elapsed_ns": ns, "round_trip_elapsed_ns": ns + 10,
+                    "overhead_ns": 10, "processed_items": 100}
+
+        for name, backend, isa, durations in (
+            ("portable", "portable", "scalar", [100, 100, 100]),
+            ("runtime-dispatch", "highway", "NEON", [1, 40, 50, 100]),
+        ):
+            self.report["variants"][name] = {
+                "profile": {"effective": name, "backend": backend, "compiler": "GCC 14",
+                            "target": "Linux/aarch64", "compiler_target": "",
+                            "configuration": "Release", "mathforge": "0.3.0"},
+                "backend": backend, "isa": isa, "scan_selection": {"backend": backend, "isa": isa},
+            }
+            for ns in durations:
+                sample = {"elapsed_seconds": 0.5, "units_per_second": 200}
+                measurement = {**sample, "kind": "callable", "name": name,
+                               "config": copy.deepcopy(config),
+                               "trials": [{**sample, "returncode": None}]}
+                controller = {"variant": name, "workload": "scan", "unit": "item", "parity": True,
+                              "before": {"affinity": [2]}, "after": {"affinity": [3 if ns == 1 else 2]},
+                              "measurement": measurement, "reason": "affinity_changed" if ns == 1 else None}
+                worker = {"variant": name, "parity": True, "size": 50, "passes": 2, "failure": None,
+                          "warmups": [timing(2)], "measured": timing(ns)}
+                self.report["attempts"].append({"attempt": len(self.report["attempts"]) + 1,
+                                                "controller": controller, "worker": worker})
+
+    def add_identity(self):
+        observer = {"state": "complete", "fingerprint": "deployment-A"}
+        self.report["python_identity"] = observer
+        for name, variant in self.report["variants"].items():
+            highway = "" if name == "portable" else "1.4.0"
+            variant["profile"]["highway"] = highway or "disabled"
+            variant["native_identity"] = {
+                **observer, "compiler": "GCC", "compiler_version": "14",
+                "profile": name, "highway_version": highway,
+            }
+
+    def explicit_report(self):
+        self.add_identity()
+        variants = self.report["variants"]
+        dispatch = variants["runtime-dispatch"]
+        labels = {"portable": "scalar", "runtime-dispatch": "NEON_WITHOUT_AES"}
+        self.report["variants"] = {}
+        for pid, (name, target) in enumerate(labels.items(), 1):
+            actual = {"backend": variants[name]["backend"], "isa": target}
+            self.report["variants"][target] = {
+                **copy.deepcopy(dispatch), **actual, "pid": pid, "module": "/test/bench.so",
+                "commands": {"native.cpp": "c++"}, "available_targets": list(labels.values()),
+                "requested": actual.copy(), "scan_selection": actual.copy(),
+            }
+        for attempt in self.report["attempts"]:
+            worker = attempt["worker"]
+            controller = attempt["controller"]
+            target = labels[worker["variant"]]
+            worker["variant"] = controller["variant"] = controller["measurement"]["name"] = target
+            for timing in (*worker["warmups"], worker["measured"]):
+                timing["actual"] = self.report["variants"][target]["scan_selection"].copy()
+
+    def test_same_build_scalar_baseline(self):
+        self.explicit_report()
+        result = summarize(self.report)
+        self.assertEqual(result["portable_baseline"], "scalar")
+        row = result["variants"]["NEON_WITHOUT_AES"]
+        self.assertTrue(row["identity_eligible"])
+        self.assertEqual(row["native_speedup"], 2)
+        self.assertEqual(row["policy_identity"]["profile"], "runtime-dispatch")
+
+    def test_concise_summary(self):
+        self.explicit_report()
+        output = concise(self.report, summarize(self.report))
+        self.assertNotIn("attempts", output)
+        row = output["variants"]["NEON_WITHOUT_AES"]
+        self.assertEqual(row["native_speedup"], 2)
+        self.assertEqual(row["requested"]["isa"], row["isa"])
+        self.assertEqual(row["rejected"], 1)
+        self.assertNotIn("policy_identity", row)
+        self.report.update(complete=False, trial_counts={"scalar": {"accepted": 1}})
+        incomplete = concise(self.report, None)
+        self.assertNotIn("variants", incomplete)
+        self.assertEqual(incomplete["trial_counts"], self.report["trial_counts"])
+
+    def test_explicit_provenance_required(self):
+        self.explicit_report()
+        for field, value in (("pid", 1), ("module", "/other.so"), ("available_targets", ["scalar"]),
+                             ("requested", {"backend": "portable", "isa": "scalar"}),
+                             ("scan_selection", {"backend": "highway", "isa": "NEON"})):
+            report = copy.deepcopy(self.report)
+            report["variants"]["NEON_WITHOUT_AES"][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                summarize(report)
+        for phase in ("warmups", "measured"):
+            report = copy.deepcopy(self.report)
+            worker = report["attempts"][-1]["worker"]
+            timing = worker["warmups"][0] if phase == "warmups" else worker["measured"]
+            timing["actual"] = {"backend": "portable", "isa": "scalar"}
+            with self.subTest(phase=phase), self.assertRaisesRegex(ValueError, "execution"):
+                summarize(report)
+
+    def test_exact_policy_identity(self):
+        self.add_identity()
+        rows = summarize(self.report)["variants"]
+        self.assertFalse(rows["portable"]["identity_eligible"])
+        row = rows["runtime-dispatch"]
+        self.assertTrue(row["identity_eligible"])
+        self.assertEqual(row["policy_identity"], {
+            "deployment": "deployment-A", "compiler": "GCC", "compiler_version": "14",
+            "profile": "runtime-dispatch", "highway_version": "1.4.0",
+        })
+
+    def test_diagnostic_only_identity(self):
+        for field, value, status in (
+            ("fingerprint", "deployment-B", "deployment_mismatch"),
+            ("fingerprint", "", "partial"), ("state", "partial", "partial"),
+            ("state", "unavailable", "unavailable"), ("compiler", "Clang", "build_mismatch"),
+            ("compiler_version", "15", "build_mismatch"), ("profile", "native-local", "build_mismatch"),
+            ("highway_version", "unknown", "partial"), ("highway_version", "1.2", "build_mismatch"),
+        ):
+            with self.subTest(field=field, value=value):
+                self.add_identity()
+                variant = self.report["variants"]["runtime-dispatch"]
+                variant["native_identity"][field] = value
+                variant.update(identity_eligible=True, policy_identity={"deployment": "stale"})
+                row = summarize(self.report)["variants"]["runtime-dispatch"]
+                self.assertEqual(row["identity_status"], status)
+                self.assertFalse(row["identity_eligible"])
+                self.assertIsNone(row["policy_identity"])
+                self.assertEqual(row["native_speedup"], 2)
+
+    def test_all_sources_required(self):
+        for source in ("legacy", "observer", "baseline"):
+            if source != "legacy":
+                self.add_identity()
+                if source == "observer":
+                    self.report["python_identity"]["state"] = "partial"
+                else:
+                    self.report["variants"]["portable"]["native_identity"]["fingerprint"] = "other"
+            row = summarize(self.report)["variants"]["runtime-dispatch"]
+            self.assertFalse(row["identity_eligible"])
+            self.assertIsNone(row["policy_identity"])
+
+    def test_native_median_and_dispersion_exclude_warmups_and_rejections(self):
+        original = copy.deepcopy(self.report)
+        result = summarize(self.report)
+        self.assertEqual(original, self.report)
+        self.assertEqual(result["variants"]["portable"]["native_speedup"], 1)
+        row = result["variants"]["runtime-dispatch"]
+        self.assertEqual((row["accepted"], row["rejected"]), (3, 1))
+        self.assertEqual((row["backend"], row["isa"]), ("highway", "NEON"))
+        self.assertEqual(row["median_native_items_per_second"], 2e9)
+        self.assertEqual(row["native_mad_items_per_second"], 5e8)
+        self.assertEqual(row["native_speedup"], 2)
+        self.assertEqual(row["median_round_trip_items_per_second"], 100e9 / 60)
+        self.assertEqual(row["median_overhead_ns"], 10)
+
+    def test_invalid_evidence(self):
+        for path, bad in [
+            ("forge_platform", "0.4.1"), ("forge_platform", "0.4.3"),
+            ("complete", False), ("schema_version", 1), ("repetitions", 4),
+            ("passes", 1), ("size", 25), ("retries_used", 0), ("warmups", 2),
+            ("variants.portable.profile.effective", "diagnostic"),
+            ("variants.runtime-dispatch.profile.compiler", "Clang"),
+            ("variants.runtime-dispatch.profile.target", "Linux/x86_64"),
+            ("variants.runtime-dispatch.isa", "SVE2"),
+            ("attempts.0.controller.workload", "summary"),
+            ("attempts.0.controller.before.affinity", []),
+            ("attempts.0.controller.after.affinity", [3]),
+            ("attempts.0.controller.measurement.config.units_per_run", 50),
+            ("attempts.0.controller.measurement.config.interval_seconds", 0.2),
+            ("attempts.0.controller.measurement.trials.0.elapsed_seconds", float("inf")),
+            ("attempts.0.controller.measurement.units_per_second", 1),
+            ("attempts.0.worker.measured", None), ("attempts.0.worker.passes", 1),
+            ("attempts.0.worker.size", 100), ("attempts.0.worker.parity", False),
+            ("attempts.0.worker.measured.native_elapsed_ns", float("nan")),
+            ("attempts.0.worker.measured.native_elapsed_ns", True),
+            ("attempts.0.worker.measured.round_trip_elapsed_ns", 10),
+            ("attempts.0.worker.measured.overhead_ns", 0),
+            ("attempts.0.worker.warmups.0.processed_items", -1),
+            ("attempts.3.worker.measured.native_elapsed_ns", 0),
+        ]:
+            report = copy.deepcopy(self.report)
+            target = report
+            *keys, field = path.split(".")
+            for key in keys:
+                target = target[int(key) if key.isdigit() else key]
+            target[field] = bad
+            with self.subTest(path=path, bad=bad), self.assertRaises(ValueError):
+                summarize(report)
+
+    def test_missing_duration(self):
+        del self.report["attempts"][1]["worker"]["measured"]["round_trip_elapsed_ns"]
+        with self.assertRaises(ValueError):
+            summarize(self.report)
+
+
+if __name__ == "__main__":
+    unittest.main()

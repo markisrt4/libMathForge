@@ -1,5 +1,6 @@
 // Nearest-rank convention from EarthForge 187a793, src/benchmarks/frame_times.cpp.
 #include "mathforge/statistics/descriptive.hpp"
+#include "finite_scan.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -8,8 +9,7 @@
 namespace mathforge {
 namespace {
 std::vector<double> sorted_copy(std::span<const double> samples) {
-    if (samples.empty() || !std::all_of(samples.begin(), samples.end(),
-                                       [](double x) { return std::isfinite(x); })) {
+    if (samples.empty() || !detail::scan_finite(samples).finite) {
         throw std::invalid_argument("Expected nonempty finite observations");
     }
     std::vector<double> sorted(samples.begin(), samples.end());
@@ -56,7 +56,7 @@ DescriptiveSummary summarize(std::span<const double> samples) {
         }
     }
     const auto mean = static_cast<double>((sum + correction) / samples.size() * scale);
-    return {samples.size(), sorted.front(), sorted.back(), mean, quantile(sorted, 0.5),
-            quantile(sorted, 0.95), quantile(sorted, 0.99)};
+    return {samples.size(),        sorted.front(),         sorted.back(),         mean,
+            quantile(sorted, 0.5), quantile(sorted, 0.95), quantile(sorted, 0.99)};
 }
 } // namespace mathforge

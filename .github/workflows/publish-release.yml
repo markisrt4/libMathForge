@@ -1,0 +1,200 @@
+name: Publish product release
+run-name: Forge publication / ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      request_id:
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: product-release-${{ inputs.version }}
+  cancel-in-progress: false
+jobs:
+  wheels:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install native build tools
+        run: sudo apt-get update && sudo apt-get install -y cmake g++
+      - name: Build portable wheel at authorized revision
+        env:
+          RELEASE_ACTOR: ${{ vars.FORGE_CI_ACTOR }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          VERSION: ${{ inputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test -n "$RELEASE_ACTOR"
+          test "$GITHUB_ACTOR" = "$RELEASE_ACTOR"
+          test "$GITHUB_TRIGGERING_ACTOR" = "$RELEASE_ACTOR"
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test "$(uname -m)" = "$ARCH"
+          python -m pip wheel --no-deps --no-cache-dir --wheel-dir wheel-out -Ccmake.define.MATHFORGE_PROFILE=portable -Ccmake.define.MATHFORGE_PLATFORM=OFF -Ccmake.define.MATHFORGE_HIGHWAY=OFF .
+          test -f "wheel-out/mathforge-$VERSION-cp312-cp312-linux_$ARCH.whl"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.arch }}
+          path: wheel-out/
+          if-no-files-found: error
+  build:
+    needs: wheels
+    runs-on: ubuntu-latest
+    steps:
+      - name: Authorize publication
+        env:
+          RELEASE_ACTOR: ${{ vars.FORGE_CI_ACTOR }}
+        run: |
+          test -n "$RELEASE_ACTOR"
+          test "$GITHUB_ACTOR" = "$RELEASE_ACTOR"
+          test "$GITHUB_TRIGGERING_ACTOR" = "$RELEASE_ACTOR"
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheel-x86_64
+          path: release-wheels/x86_64
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheel-aarch64
+          path: release-wheels/aarch64
+      - name: Verify revision and build
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          VERSION: ${{ inputs.version }}
+          REQUEST_ID: ${{ inputs.request_id }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          python -m pip install build
+          python scripts/release_artifacts.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-products
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forge-provenance-${{ inputs.request_id }}
+          path: dist/forge-provenance.json
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-products
+          path: dist
+      - name: Publish without replacement
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ACTOR: ${{ vars.FORGE_CI_ACTOR }}
+          VERSION: ${{ inputs.version }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*" >&2; exit 1; }
+          root="repos/$GITHUB_REPOSITORY"
+          tag="v$VERSION"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid version"
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] || fail "Invalid revision"
+          test -n "$RELEASE_ACTOR" || fail "Release actor missing"
+          test "$GITHUB_ACTOR" = "$RELEASE_ACTOR" || fail "Unauthorized actor"
+          test "$GITHUB_TRIGGERING_ACTOR" = "$RELEASE_ACTOR" || fail "Unauthorized triggering actor"
+          test "$GITHUB_RUN_ATTEMPT" = 1 || fail "Publication reruns prohibited"
+          test "$GITHUB_REF" = refs/heads/main || fail "Publication requires main"
+          test "$(gh api "$root/git/ref/heads/main" --jq .object.sha)" = "$EXPECTED_SHA" || fail "Main revision mismatch"
+          existing_tag=$(gh api --paginate "$root/git/matching-refs/tags/$tag" --jq '.[] | select(.ref == ("refs/tags/v" + env.VERSION)) | .ref')
+          test -z "$existing_tag" || fail "Release tag already exists"
+          existing_release=$(gh api --paginate "$root/releases" --jq '.[] | select(.tag_name == ("v" + env.VERSION)) | .id')
+          test -z "$existing_release" || fail "Release already exists"
+          (cd dist && sha256sum --check SHA256SUMS) || fail "Artifact checksum mismatch"
+          expected=$(printf '%s\n' "mathforge-$VERSION-cp312-cp312-linux_x86_64.whl" "mathforge-$VERSION-cp312-cp312-linux_aarch64.whl" "mathforge-$VERSION.tar.gz" "mathforge-sdk-$VERSION.tar.gz" SHA256SUMS forge-provenance.json | sort)
+          actual=$(find dist -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)
+          test "$actual" = "$expected" || fail "Unexpected artifact inventory"
+          # Capture the ID from the creation response; never rediscover a draft by listing.
+          draft=$(gh api --method POST "$root/releases" -f tag_name="$tag" -f target_commitish="$EXPECTED_SHA" -f name="$tag" -F draft=true -F prerelease=false) || fail "Draft creation failed; inspect remote state before retrying"
+          draft_id=$(jq -er '.id | select(type == "number" and . > 0)' <<< "$draft") || fail "Missing draft ID"
+          echo "Created draft release $draft_id"
+          check_draft() {
+            jq -e --arg tag "$tag" --arg sha "$EXPECTED_SHA" --argjson id "$draft_id" '.id == $id and .tag_name == $tag and .target_commitish == $sha and .draft == true and .prerelease == false' >/dev/null
+          }
+          check_draft <<< "$draft" || fail "Created draft identity mismatch: $draft_id"
+          # Retry read-only observations, never creation, upload or finalization.
+          observe_draft() {
+            local response attempt
+            for attempt in 1 2 3 4 5; do
+              if response=$(gh api "$root/releases/$draft_id") && check_draft <<< "$response"; then
+                printf '%s\n' "$response"
+                return 0
+              fi
+              if (( attempt < 5 )); then sleep "$attempt"; fi
+            done
+            return 1
+          }
+          observe_draft >/dev/null || fail "Draft not observable: $draft_id"
+          for file in dist/*; do
+            name=${file##*/}
+            gh api --method POST "https://uploads.github.com/$root/releases/$draft_id/assets?name=$name" -H "Content-Type: application/octet-stream" --input "$file" >/dev/null || fail "Asset upload failed: $name (draft $draft_id)"
+          done
+          inventory_ok=false
+          for attempt in 1 2 3 4 5; do
+            if observed=$(observe_draft); then
+              actual=$(jq -r '.assets[] | select(.state == "uploaded") | .name' <<< "$observed" | sort)
+              if [[ "$actual" == "$expected" ]] && [[ $(jq '.assets | length' <<< "$observed") == 6 ]]; then
+                inventory_ok=true
+                for file in dist/*; do
+                  name=${file##*/}
+                  size=$(stat -c %s "$file")
+                  jq -e --arg name "$name" --argjson size "$size" 'any(.assets[]; .name == $name and .size == $size)' <<< "$observed" >/dev/null || inventory_ok=false
+                done
+                if [[ "$inventory_ok" == true ]]; then break; fi
+              fi
+            fi
+            if (( attempt < 5 )); then sleep "$attempt"; fi
+          done
+          [[ "$inventory_ok" == true ]] || fail "Draft asset inventory mismatch: $draft_id"
+          test "$(gh api "$root/git/ref/heads/main" --jq .object.sha)" = "$EXPECTED_SHA" || fail "Main changed before finalization"
+          gh api --method PATCH "$root/releases/$draft_id" -F draft=false >/dev/null || fail "Draft finalization failed: $draft_id; inspect remote state"
+          for attempt in 1 2 3 4 5; do
+            if observed=$(gh api "$root/releases/$draft_id") && jq -e --arg tag "$tag" --arg sha "$EXPECTED_SHA" --argjson id "$draft_id" '.id == $id and .draft == false and .prerelease == false and .tag_name == $tag and .target_commitish == $sha' <<< "$observed" >/dev/null && [[ $(gh api "$root/commits/$tag" --jq .sha) == "$EXPECTED_SHA" ]]; then
+              echo "Published release $draft_id at $EXPECTED_SHA"
+              exit 0
+            fi
+            if (( attempt < 5 )); then sleep "$attempt"; fi
+          done
+          fail "Published identity not verified: $draft_id; inspect remote state"

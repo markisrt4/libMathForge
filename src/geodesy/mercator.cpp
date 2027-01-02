@@ -64,14 +64,15 @@ NormalizedMercator web_mercator(GeodeticPoint point) {
 GeodeticPoint inverse_normalized_mercator(NormalizedMercator point) {
     const double v = finite_value(point.v);
     // Beyond this range latitude already rounds to a pole, even for buffered inputs.
-    const double lat = std::abs(v) > 8 ? std::copysign(half_pi, -v)
-                                       : inverse_mercator_ordinate(pi * (1 - 2 * v));
+    const double lat =
+        std::abs(v) > 8 ? std::copysign(half_pi, -v) : inverse_mercator_ordinate(pi * (1 - 2 * v));
     return {lat, finite_value(pi * (2 * point.u - 1))};
 }
 
 MercatorMeters forward_mercator(GeodeticPoint point, Sphere sphere) {
     const double r = radius(sphere);
-    return {finite_value(r * point.longitude_rad), finite_value(r * mercator_ordinate(point.latitude_rad))};
+    return {finite_value(r * point.longitude_rad),
+            finite_value(r * mercator_ordinate(point.latitude_rad))};
 }
 
 GeodeticPoint inverse_mercator(MercatorMeters point, Sphere sphere) {
@@ -81,13 +82,11 @@ GeodeticPoint inverse_mercator(MercatorMeters point, Sphere sphere) {
 
 MercatorMeters normalized_to_meters(NormalizedMercator point, Sphere sphere) {
     const double r = radius(sphere);
-    return {finite_value((point.u - 0.5) * r * two_pi),
-            finite_value((0.5 - point.v) * r * two_pi)};
+    return {finite_value((point.u - 0.5) * r * two_pi), finite_value((0.5 - point.v) * r * two_pi)};
 }
 
 NormalizedMercator meters_to_normalized(MercatorMeters point, Sphere sphere) {
     const double r = radius(sphere);
-    return {finite_value(point.x_m / two_pi / r + 0.5),
-            finite_value(0.5 - point.y_m / two_pi / r)};
+    return {finite_value(point.x_m / two_pi / r + 0.5), finite_value(0.5 - point.y_m / two_pi / r)};
 }
 } // namespace mathforge

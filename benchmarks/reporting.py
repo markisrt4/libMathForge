@@ -1,0 +1,242 @@
+"""Validate persisted comparative evidence without running workers or Forge Platform."""
+
+import math
+from pathlib import Path
+from statistics import median
+
+if __package__:
+    from .deployment import reconcile_group
+    from .run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS, scan_request
+    from .worker_client import valid_batch
+else:
+    from deployment import reconcile_group
+    from run import MAX_PASSES, MAX_SIZE, SCANNING, WORKLOADS, scan_request
+    from worker_client import valid_batch
+
+
+PLATFORM_VERSION = (Path(__file__).resolve().parents[1] / "cmake" / "ForgePlatform.version").read_text().strip()
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def build_key(profile):
+    return profile["compiler"], profile["target"], profile["configuration"]
+
+
+def portable(profile):
+    return profile["effective"] == "portable" and profile["backend"] == "portable"
+
+
+def count(value, minimum=0):
+    require(type(value) is int and value >= minimum, "Invalid count")
+    return value
+
+
+def positive(value):
+    require(type(value) in (int, float) and math.isfinite(value) and value > 0,
+            "Expected a finite positive measurement")
+    return value
+
+
+def batch(timing, items, request=None):
+    if request is not None:
+        require(timing["actual"] == request, "Unexpected scan execution")
+    native = timing["native_elapsed_ns"]
+    trip = timing["round_trip_elapsed_ns"]
+    overhead = timing["overhead_ns"]
+    require(valid_batch(native, trip, timing["processed_items"], items)
+            and type(overhead) is int and overhead == trip - native, "Invalid worker timing")
+    return positive(items * 1e9 / native), positive(items * 1e9 / trip), overhead
+
+
+def controller_measurement(measurement, variant, config, timing):
+    observed = measurement["config"]
+    require(count(observed["repetitions"]) == 1 and count(observed["warmups"]) == config["warmups"]
+            and positive(observed["units_per_run"]) == config["units_per_run"]
+            and positive(observed["interval_seconds"]) == config["interval_seconds"],
+            "Invalid measurement configuration")
+    require(measurement["name"] == variant and measurement["kind"] == "callable"
+            and measurement["config"] == config and len(measurement["trials"]) == 1,
+            "Mismatched controller trial")
+    trial = measurement["trials"][0]
+    seconds = positive(trial["elapsed_seconds"])
+    rate = positive(config["units_per_run"] / seconds)
+    require(trial["returncode"] is None and positive(measurement["elapsed_seconds"]) == seconds
+            and seconds >= timing["round_trip_elapsed_ns"] / 1e9
+            and all(math.isclose(positive(row["units_per_second"]), rate, rel_tol=1e-12)
+                    for row in (trial, measurement)), "Inconsistent controller timing")
+
+
+def explicit_scan(variants, workload):
+    """Validate one module, one isolated worker per requested implementation."""
+    require(workload == "scan" and "scalar" in variants, "Expected an explicit scalar scan baseline")
+    baseline = variants["scalar"]
+    module = baseline["module"]
+    require(isinstance(module, str) and Path(module).is_absolute(), "Missing scan module")
+    profile = baseline["profile"]
+    require(profile["effective"] == "runtime-dispatch" and profile["backend"] == "highway",
+            "Explicit scans require a Highway runtime-dispatch build")
+    pids = set()
+    for target, variant in variants.items():
+        request = scan_request(target)
+        require(variant["module"] == module and variant["profile"] == profile
+                and variant["commands"] == baseline["commands"], "Different explicit scan builds")
+        require(isinstance(variant["available_targets"], list) and target in variant["available_targets"],
+                "Unavailable scan candidate")
+        require(variant["requested"] == request == variant["scan_selection"],
+                "Requested scan differs from observed selection")
+        pids.add(count(variant["pid"], 1))
+    require(len(pids) == len(variants), "Expected isolated candidate workers")
+
+
+def identity(variants, workload):
+    require(len(variants) >= 2, "Expected at least two variants")
+    explicit = any("requested" in variant for variant in variants.values())
+    if explicit:
+        explicit_scan(variants, workload)
+    builds = set()
+    baselines = []
+    for name, variant in variants.items():
+        profile = variant["profile"]
+        key = build_key(profile)
+        require(all(isinstance(value, str) and value.strip() for value in
+                    (*key, profile["effective"], profile["backend"], variant["backend"], variant["isa"])),
+                "Missing build or backend identity")
+        builds.add((*key, profile["compiler_target"], profile["mathforge"]))
+        scan = variant["scan_selection"]
+        actual = (scan["backend"], scan["isa"]) if workload in SCANNING else ("compiler", "compiler-baseline")
+        require(actual == (variant["backend"], variant["isa"]), "Inconsistent backend or ISA")
+        if portable(profile) or (explicit and name == "scalar"):
+            require(scan == {"backend": "portable", "isa": "scalar"}, "Invalid portable selection")
+            baselines.append(name)
+    require(len(builds) == 1, "Different compiler, target, configuration or library version")
+    require(len(baselines) == 1, "Expected one portable baseline")
+    return baselines[0]
+
+
+def trial(row, report):
+    controller = row["controller"]
+    worker = row["worker"]
+    config = report["trial_config"]
+    reason = controller["reason"]
+    require(controller["workload"] == report["workload"] and controller["unit"] == "item",
+            "Different workload or unit")
+    measurement = controller["measurement"]
+    if worker is None:
+        require(reason in ("temperature_unavailable", "cooldown_exhausted")
+                and measurement is None and controller["parity"] is False, "Missing worker evidence")
+        return None
+    require(worker["variant"] == controller["variant"] and worker["parity"] is controller["parity"]
+            and count(worker["size"], 1) == report["size"] and count(worker["passes"], 1) == report["passes"],
+            "Mismatched worker attempt")
+    request = report["variants"][controller["variant"]].get("requested")
+    for warmup in worker["warmups"]:
+        batch(warmup, config["units_per_run"], request)
+    timing = worker["measured"]
+    sample = batch(timing, config["units_per_run"], request) if timing is not None else None
+    if measurement is not None:
+        require(sample is not None and len(worker["warmups"]) == config["warmups"]
+                and worker["parity"] is True and worker["failure"] is None, "Invalid measured attempt")
+        controller_measurement(measurement, controller["variant"], config, timing)
+    if reason is not None:
+        require(isinstance(reason, str) and reason and worker["parity"] is True
+                and worker["failure"] is None and (measurement is not None or
+                (timing is None and not worker["warmups"])), "Inconsistent rejected attempt")
+        return None
+    require(measurement is not None, "Missing controller trial")
+    affinity = tuple(controller["before"]["affinity"])
+    after = tuple(controller["after"]["affinity"])
+    require(affinity and affinity == after and len(set(affinity)) == len(affinity)
+            and all(type(cpu) is int and cpu >= 0 for cpu in affinity + after),
+            "Unstable observer affinity")
+    return affinity, sample
+
+
+def trial_counts(report):
+    """Count controller outcomes even when the comparison is incomplete."""
+    counts = {name: {"accepted": 0, "rejected": 0} for name in report["variants"]}
+    for row in report["attempts"]:
+        result = row["controller"]
+        outcome = "accepted" if result["reason"] is None else "rejected"
+        counts[result["variant"]][outcome] += 1
+    return counts
+
+
+def _summarize(report):
+    require(count(report["schema"]) == count(report["schema_version"]) == 2 and report["forge_platform"] == PLATFORM_VERSION,
+            f"Expected a Forge Platform {PLATFORM_VERSION} schema 2 comparison")
+    require(report["complete"] is True, "Incomplete comparison cannot qualify speedups")
+    workload = report["workload"]
+    require(workload in WORKLOADS and count(report["size"], 1) <= MAX_SIZE
+            and count(report["passes"], 1) <= MAX_PASSES, "Invalid workload dimensions")
+    items = report["size"] * report["passes"]
+    repetitions = count(report["repetitions"], 1)
+    retries = count(report["retries_used"])
+    config = report["trial_config"]
+    require(count(report["processed_items_per_batch"]) == items
+            and positive(config["units_per_run"]) == items
+            and count(config["warmups"]) == count(report["warmups"])
+            and count(config["repetitions"]) == 1 and tuple(config["categories"]) == ("process",)
+            and positive(config["interval_seconds"]) and retries <= count(report["max_retries"]),
+            "Invalid trial configuration")
+    variants = report["variants"]
+    baseline = identity(variants, workload)
+    samples = {name: [] for name in variants}
+    counts = trial_counts(report)
+    affinities = set()
+    for index, row in enumerate(report["attempts"], 1):
+        require(count(row["attempt"]) == index, "Invalid attempt sequence")
+        name = row["controller"]["variant"]
+        result = trial(row, report)
+        if result is not None:
+            affinity, sample = result
+            affinities.add(affinity)
+            samples[name].append(sample)
+    require(len(affinities) == 1 and len(report["attempts"]) == len(variants) * repetitions + retries
+            and all(len(rows) == repetitions for rows in samples.values()),
+            "Inconsistent affinity, accepted trial count or retry count")
+    reference = median(sample[0] for sample in samples[baseline])
+    summary = {}
+    associations = reconcile_group((report.get("python_identity"), v) for v in variants.values())
+    for (name, rows), deployment in zip(samples.items(), associations, strict=True):
+        native, trip, overhead = zip(*rows)
+        center = median(native)
+        variant = variants[name]
+        summary[name] = {
+            **deployment,
+            **({"requested": variant["requested"]} if "requested" in variant else {}),
+            "profile": variant["profile"]["effective"], "backend": variant["backend"],
+            "isa": variant["isa"], **counts[name],
+            "median_native_items_per_second": center,
+            "native_mad_items_per_second": median(abs(rate - center) for rate in native),
+            "native_speedup": positive(center / reference),
+            "median_round_trip_items_per_second": median(trip),
+            "median_overhead_ns": median(overhead),
+        }
+    return {"portable_baseline": baseline, "variants": summary}
+
+
+def summarize(report):
+    """Return qualified statistics or raise without dropping any trial."""
+    try:
+        return _summarize(report)
+    except (KeyError, TypeError, IndexError, OverflowError) as error:
+        raise ValueError(f"Malformed comparative evidence: {error}") from error
+
+
+def concise(report, summary):
+    """Keep measurements and eligibility visible without raw trials or deployment keys."""
+    result = {key: report[key] for key in ("workload", "size", "passes", "complete", "retries_used")}
+    if summary is None:
+        result["trial_counts"] = report["trial_counts"]
+        result["error"] = report.get("qualification_error", "Incomplete comparison")
+        return result
+    fields = ("requested", "backend", "isa", "accepted", "rejected", "median_native_items_per_second",
+              "native_speedup", "identity_status", "identity_eligible")
+    result["portable_baseline"] = summary["portable_baseline"]
+    result["variants"] = {name: {key: row[key] for key in fields if key in row}
+                          for name, row in summary["variants"].items()}
+    return result

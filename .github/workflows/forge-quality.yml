@@ -1,0 +1,28 @@
+name: Forge CI quality
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+permissions:
+  contents: read
+jobs:
+  quality:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install native tools
+        run: sudo apt-get update && sudo apt-get install -y clang-18 clang-format-18 clang-tidy-18 libclang-rt-18-dev gcc g++ cmake make doxygen ccache
+      - name: Provision quality environment
+        env:
+          FORGE_CI_REGISTER_COMMANDS: '0'
+        run: bash ci/setup_quality_env.sh
+      - name: Shared quality gate
+        run: bash ci/forge quality --check --plain

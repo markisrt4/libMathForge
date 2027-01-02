@@ -1,0 +1,298 @@
+"""Protocol tests with a stand-in ABI and lifecycle tests with the built module."""
+
+import json
+import os
+import signal
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import worker
+import worker_client
+from run import MAX_PASSES, MAX_SIZE, WORKLOADS
+from worker_client import Worker, WorkerError
+
+MODULE = None
+
+
+class ProtocolTest(unittest.TestCase):
+    def setUp(self):
+        self.session = worker.Session()
+        self.native = Mock()
+        self.native.mf_identity.return_value = b""
+        self.native.mf_targets.return_value = b"NEON SVE2"
+        self.native.mf_isa.return_value = b"NEON"
+        self.native.mf_backend.return_value = b"highway"
+        self.loader = patch.object(worker, "load_module", return_value=self.native)
+        self.loader.start()
+        self.addCleanup(self.loader.stop)
+
+    def send(self, op, **args):
+        request = {"version": 1, "id": 17, "op": op, "args": args}
+        response = worker.reply(self.session, json.dumps(request).encode())
+        self.assertEqual((response["version"], response["id"]), (1, 17))
+        return response
+
+    def ready(self):
+        self.assertIn("result", self.send("initialize", module="test.so"))
+        self.assertIn("result", self.send("prepare", size=17))
+        self.assertIn("result", self.send("parity"))
+
+    def rejected_batch(self):
+        self.assertIn("error", self.send("batch", workload="scan", passes=1))
+        self.native.mf_batch.assert_not_called()
+
+    def test_initialization_reads_loaded_identity(self):
+        fields = {"state": "complete", "fingerprint": "worker", "compiler": "Clang",
+                  "compiler_version": "21", "profile": "runtime-dispatch", "highway_version": "1.4"}
+        self.native.mf_identity.side_effect = lambda field: fields[field.decode()].encode()
+        reply = self.send("initialize", module="test.so")
+        self.assertEqual(reply["result"]["native_identity"], fields)
+
+    def test_legacy_module_remains_usable(self):
+        del self.native.mf_identity
+        reply = self.send("initialize", module="test.so")
+        self.assertEqual(reply["result"]["native_identity"]["state"], "unavailable")
+
+    def test_large_identity_preserves_protocol(self):
+        fields = {b"fingerprint": b"x" * worker.LIMIT, b"compiler": b"GNU"}
+        self.native.mf_identity.side_effect = lambda field: fields.get(field, b"")
+        reply = self.send("initialize", module="test.so")
+        self.assertEqual(reply["result"]["native_identity"]["state"], "unavailable")
+        self.assertEqual(reply["result"]["native_identity"]["compiler"], "GNU")
+
+    def test_invalid_frames_and_version(self):
+        for line in (b"{", b"[]", b"\xff", b'{"version":2,"id":1,"op":"reset","args":{}}',
+                     b'{"version":true,"id":1,"op":"initialize","args":{"module":"x"}}',
+                     b'{"version":1,"id":true,"op":"reset","args":{}}'):
+            self.assertIn("error", worker.reply(self.session, line))
+        self.assertIsNone(self.session.module)
+        self.assertIn("error", self.send("prepare", size=7))
+        self.ready()
+        self.assertIn("error", self.send("initialize", module="other.so"))
+        self.assertIn("error", self.send("unknown"))
+        self.assertIn("error", self.send("shutdown", extra=True))
+        self.assertIn("result", self.send("shutdown"))
+        self.rejected_batch()
+
+    def test_failure_invalidates_parity(self):
+        self.ready()
+        self.native.mf_parity.return_value = False
+        self.assertIn("error", self.send("parity"))
+        self.rejected_batch()
+        self.native.mf_parity.return_value = True
+        self.send("parity")
+        self.native.mf_prepare.return_value = False
+        self.assertIn("error", self.send("prepare", size=8))
+        self.assertIn("error", self.send("parity"))
+        self.rejected_batch()
+
+    def test_target_change_and_mismatch(self):
+        self.ready()
+        selected = self.send("select", target="NEON")
+        self.assertEqual(selected["result"]["isa"], "NEON")
+        self.rejected_batch()
+        self.send("parity")
+        self.assertIn("error", self.send("select", target="SVE2"))
+        self.rejected_batch()
+        self.native.mf_select.assert_called_with(b"")
+
+    def test_explicit_batch_observes_execution_after_selection(self):
+        self.ready()
+        self.native.mf_isa.return_value = b"AVX2"
+        self.send("select", target="AVX2")
+        self.send("parity")
+        args = {"workload": "scan", "passes": 1, "scan_target": "AVX2"}
+        self.assertIn("error", self.send("batch", **{**args, "scan_target": "scalar"}))
+        self.assertIn("error", self.send("batch", **{**args, "workload": "summary"}))
+        self.native.mf_batch.assert_not_called()
+        self.native.mf_last_backend.return_value = b"portable"
+        self.native.mf_last_isa.return_value = b"scalar"
+        self.assertEqual(self.send("batch", **args)["error"], "unexpected scan fallback")
+        self.native.mf_batch.reset_mock()
+        self.rejected_batch()
+
+    def test_invocation_and_round_trip_boundaries(self):
+        events = []
+
+        def exchange(line):
+            events.append("request")
+            response = worker.reply(self.session, line)
+            events.append("reply")
+            return json.loads(json.dumps(response))
+
+        def tick():
+            events.append("clock")
+            return len(events) * 10
+
+        self.native.mf_batch.side_effect = lambda *_: events.append("invoke") or True
+        process = Mock(pid=os.getpid(), returncode=0)
+        with (patch.object(worker_client.subprocess, "Popen", return_value=process),
+              patch.object(Worker, "_exchange", side_effect=exchange),
+              patch.object(worker, "monotonic_ns", side_effect=tick),
+              patch.object(worker_client, "monotonic_ns", side_effect=tick),
+              Worker("fake.so") as client):
+            client.prepare(17)
+            client.select("NEON")
+            client.parity()
+            self.assertNotIn("clock", events)
+            events.clear()
+            evidence = client.batch("scan", 3)
+            self.assertEqual(events, ["clock", "request", "clock", "invoke", "clock",
+                                      "reply", "clock"])
+            self.assertEqual(evidence, {"native_elapsed_ns": 20, "round_trip_elapsed_ns": 60,
+                                        "overhead_ns": 40, "processed_items": 51})
+            client.prepare(7)
+            client.parity()
+            with (patch.object(worker, "monotonic_ns", side_effect=[50, 60]),
+                  patch.object(worker_client, "monotonic_ns", side_effect=[100, 110])):
+                equal = client.batch("summary", 2)
+            self.assertEqual(equal["processed_items"], 14)
+            self.assertEqual(equal["overhead_ns"], 0)
+
+    def test_invalid_elapsed_requires_new_parity(self):
+        self.ready()
+        for end in (10, 9):
+            with self.subTest(end=end), patch.object(worker, "monotonic_ns", side_effect=[10, end]):
+                response = self.send("batch", workload="scan", passes=1)
+                self.assertEqual(response["error"], "invalid native duration")
+                self.native.mf_batch.reset_mock()
+                self.rejected_batch()
+                self.send("parity")
+
+    def test_invalid_timing_replies_retire_worker(self):
+        good = {"native_elapsed_ns": 10, "processed_items": 34}
+        for payload, duration in [
+            ({}, 10), (good, 0), (good, -1), (good, 9),
+            *[({**good, "native_elapsed_ns": value}, 10)
+              for value in (0, -1, True, 1.5, "1", None, float("nan"), float("inf"))],
+            *[({**good, "processed_items": value}, 10)
+              for value in (0, -1, True, 34.0, 33, None)],
+        ]:
+            replies = [
+                {"version": 1, "id": 1, "result": {"pid": os.getpid()}},
+                {"version": 1, "id": 2, "result": {"size": 17}},
+                {"version": 1, "id": 3, "result": {"parity": True}},
+                {"version": 1, "id": 4, "result": payload},
+            ]
+            process = Mock(pid=os.getpid(), returncode=0)
+            with (self.subTest(payload=payload, duration=duration),
+                  patch.object(worker_client.subprocess, "Popen", return_value=process),
+                  patch.object(Worker, "_exchange", side_effect=replies),
+                  patch.object(worker_client, "monotonic_ns", side_effect=[0, duration]),
+                  Worker("fake.so") as client):
+                client.prepare(17)
+                client.parity()
+                with self.assertRaisesRegex(WorkerError, "timing evidence"):
+                    client.batch("scan", 2)
+                self.assertEqual(client.channel.fileno(), -1)
+
+    def test_ranges_and_native_batch_failure(self):
+        self.ready()
+        for passes in (False, 0, 1.5, MAX_PASSES + 1):
+            self.assertIn("error", self.send("batch", workload="scan", passes=passes))
+        self.assertIn("error", self.send("batch", workload="missing", passes=1))
+        self.native.mf_batch.assert_not_called()
+        self.native.mf_batch.return_value = False
+        self.assertIn("error", self.send("batch", workload="scan", passes=1))
+        self.native.mf_batch.assert_called_once_with(WORKLOADS.index("scan"), 1)
+        self.native.mf_batch.reset_mock()
+        self.rejected_batch()
+        for size in (True, 0, -1, MAX_SIZE + 1):
+            self.assertIn("error", self.send("prepare", size=size))
+        self.native.mf_prepare.assert_called_once_with(17)
+
+
+class LifecycleTest(unittest.TestCase):
+    def setUp(self):
+        if MODULE is None:
+            self.skipTest("pass the built mathforge_bench module for lifecycle tests")
+
+    def test_explicit_portable_execution(self):
+        with Worker(MODULE) as client:
+            client.prepare(17)
+            expected = {"backend": "portable", "isa": "scalar"}
+            self.assertIn("scalar", client.info["targets"])
+            self.assertEqual(client.select("scalar"), expected)
+            self.assertTrue(client.parity())
+            self.assertEqual(client.batch("scan", 2, scan_target="scalar")["actual"], expected)
+
+    def test_independent_persistent_workers(self):
+        with Worker(MODULE) as first, Worker(MODULE) as second:
+            self.assertNotEqual(first.info["pid"], second.info["pid"])
+            self.assertNotEqual(first.info["pid"], os.getpid())
+            self.assertEqual(first.info["workloads"], list(WORKLOADS))
+            first.prepare(257)
+            self.assertTrue(first.parity())
+            with self.assertRaises(worker.RequestError):
+                second.parity()
+            second.prepare(7)
+            with self.assertRaises(worker.RequestError):
+                second.batch("scan", 1)
+            self.assertTrue(second.parity())
+            for name in WORKLOADS:
+                evidence = first.batch(name, 1)
+                self.assertEqual(evidence["processed_items"], 257)
+                self.assertEqual(evidence["native_elapsed_ns"] + evidence["overhead_ns"],
+                                 evidence["round_trip_elapsed_ns"])
+            first.prepare(33)
+            with self.assertRaises(worker.RequestError):
+                first.batch("scan", 1)
+            first.parity()
+            first.select()
+            with self.assertRaises(worker.RequestError):
+                first.batch("scan", 1)
+            first.parity()
+            first.reset()
+            with self.assertRaises(worker.RequestError):
+                first.parity()
+            second.batch("summary", 2)
+            self.assertIsNone(first.process.poll())
+        for client in (first, second):
+            client.close()
+            self.assertEqual(client.process.returncode, 0)
+            self.assertEqual(client.channel.fileno(), -1)
+            with self.assertRaises(WorkerError):
+                client.prepare(1)
+
+    def test_uncorrelated_reply_retires_worker(self):
+        with Worker(MODULE) as client:
+            stale = {"version": 1, "id": 1, "result": {}}
+            with patch.object(client, "_exchange", return_value=stale):
+                with self.assertRaises(WorkerError):
+                    client.prepare(2)
+            self.assertIsNotNone(client.process.returncode)
+
+    def test_abrupt_exit(self):
+        with Worker(MODULE) as client:
+            client.process.kill()
+            client.process.wait(timeout=5)
+            with self.assertRaises(WorkerError):
+                client.prepare(3)
+            self.assertEqual(client.channel.fileno(), -1)
+
+    def test_stopped_worker_times_out(self):
+        with Worker(MODULE) as client:
+            client.process.send_signal(signal.SIGSTOP)
+            _, status = os.waitpid(client.process.pid, os.WUNTRACED)
+            self.assertTrue(os.WIFSTOPPED(status))
+            client.timeout = 0.25
+            with self.assertRaises(TimeoutError):
+                client.prepare(17)
+            self.assertIsNotNone(client.process.returncode)
+            self.assertEqual(client.channel.fileno(), -1)
+
+    def test_early_exit_and_load_failure(self):
+        with self.assertRaisesRegex(ValueError, "early exit"):
+            with Worker(MODULE) as client:
+                raise ValueError("early exit")
+        self.assertIsNotNone(client.process.returncode)
+        with self.assertRaises(worker.RequestError):
+            Worker(MODULE / "missing.so")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
+        MODULE = Path(sys.argv.pop(1))
+    unittest.main()
