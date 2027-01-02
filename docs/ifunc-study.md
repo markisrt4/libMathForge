@@ -119,3 +119,7 @@ Clang 21.1.8 O3 no LTO, CPU 6 pinned, hot repeated buffers, common function-poin
 |65536|41822.344|1299.635|5143.438|1709.948|
 
 DOTPROD peaks at 42.65x scalar, 1.43x auto at N=1024; auto wins at N=4096 and 65536. Tiny measurements require assembly inspection and repetition; no dispersion reported, no frequency/thermal control, no FMV measured. Investigate compiler loop unrolling and accumulator dependencies; compare auto-vectorization with DOTPROD enabled and matched multiple-accumulator variants before drawing ISA conclusions. Raw evidence mathforge-dot-kernels.vxYicM33. No production preference established.
+
+### Main-loop assembly inspection (MF-O06c.1c)
+
+Scalar uses one MADD accumulator per element. Baseline auto-vectorized main loop processes 32 elements with eight independent vector accumulators (SMULL/SMULL2 and SADDW/SADDW2). Explicit NEON processes 16 with one accumulator and two dependent SADALP updates; explicit DOTPROD processes 16 with one SDOT accumulator. Both intrinsic functions contain compiler-generated vectorized remainder paths whose 32-element loops are unreachable after the main loop leaves fewer than 16 elements. Object text sizes scalar 76, auto 380, NEON 476, DOTPROD 376 bytes. Assembly confirms dependency structure, not its isolated causal contribution to timing. Next compare auto DOTPROD and multiple independent explicit accumulators.
