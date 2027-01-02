@@ -140,3 +140,20 @@ CPU 6, Clang O3, all four configurations passed parity; assembly confirms indepe
 |65536|43.867|24.369|43.711|43.622|43.616|
 
 Four accumulators at N=4096: 33.669 ns vs baseline auto 93.699 ns (2.78x), auto DOTPROD 50.870 ns (1.51x). Object text auto-dot 292, explicit 1/2/4/8 416/448/484/572 bytes. Absolute baseline shifts between runs; compare within-run ratios provisionally, then collect all candidates in one rotating schedule with dispersion and thermal/frequency evidence. Four is a promising candidate, not a qualified preference. Raw evidence mathforge-dot-accumulators.5HwBsEwj. No FMV timing yet.
+
+### Matched numerical comparison (MF-O06c.1e)
+
+Eight candidates linked into one executable, 15 rotating measured rounds, CPUs 0 and 6 pinned separately, Clang 21.1.8 O3 no LTO. Both builds/executions passed (one executable, two runs); 160 exact fixture comparisons per CPU plus timed checksums. SDOT destinations verified. Median ns/call (CPU 0 / CPU 6):
+
+| N | Scalar | Auto | NEON | Auto DOT | DOT1 | DOT2 | DOT4 | DOT8 |
+|---:|---|---|---|---|---|---|---|---|
+|16|4.570/4.787|2.609/2.737|1.085/1.137|2.610/2.735|1.302/1.365|1.302/1.365|1.302/1.369|1.302/1.365|
+|32|9.348/9.797|1.953/2.047|1.085/1.137|1.519/1.592|1.302/1.365|1.302/1.365|1.302/1.365|1.736/1.820|
+|64|24.344/25.522|2.387/2.502|2.170/2.274|1.519/1.592|2.387/2.502|1.519/1.592|1.302/1.365|2.604/2.729|
+|128|60.107/62.898|3.545/3.715|3.074/3.185|2.605/2.730|3.300/3.412|2.605/2.729|1.737/1.820|1.737/1.820|
+|256|144.084/150.996|6.131/6.426|6.578/7.048|3.472/3.639|4.992/5.232|3.472/3.639|2.605/2.730|2.604/2.730|
+|1024|648.610/679.490|21.777/22.837|46.627/49.017|9.717/10.180|15.410/16.150|10.200/10.690|7.813/8.190|7.817/8.190|
+|4096|2664.971/2794.939|84.259/88.326|269.257/282.085|46.416/48.670|93.113/97.580|46.616/48.776|29.175/30.575|30.535/31.989|
+|65536|43964.167/45083.959|1366.198/1402.135|5396.302/5534.844|1001.250/1026.458|1807.083/1844.323|1012.031/1026.406|1005.261/1026.875|1001.459/1026.927|
+
+DOT4 peak 91.34/91.41x scalar and 2.89x auto on both CPUs at 4096. Reported DOT4 MAD rounds to 0.000 ns at 4096 (not proof of zero variance). NEON wins at 16/32; DOT4 strong at 64–4096; auto DOT and multiple accumulator variants effectively tie at 65536. CPU6 scaling_max_freq declined 4742400 to 4396800 kHz across snapshots; temperature and frequency not continuously monitored. Hot buffers, one device, no production preference. Raw logs and source fingerprints retained in mathforge-dot-matched.k5A0RpIa. Next preserve exact source and compare dispatch with identical kernel bodies.
