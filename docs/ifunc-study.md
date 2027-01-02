@@ -98,3 +98,7 @@ IFUNC and FMV approximately 33% slower than direct on this dependent increment m
 ### Reference reproduction (MF-O06b.4)
 
 All three frozen source hashes verified. At a7bcba0, committed sources rebuilt on Android with Clang 21.1.8; two local hidden IFUNC symbols and IRELATIVE relocations, genuine conditional guard, parity PASS. CPU 6 medians ns/call: direct .6355, cached .6351, guarded .8461, IFUNC .8460, FMV .8462. All within 0.16% of original CPU 6 medians. Manual opt-in reference documented under benchmarks/research/dispatch. Initial dispatch study complete; cross-platform and production qualification remain open.
+
+## Numerical workload feasibility (MF-O06c.1a)
+
+Android runtime API 37, Clang 21.1.8 targeting API 24. Separate baseline armv8-a caller and armv8.2-a+dotprod implementation compiled and linked without LTO. OS HWCAP_ASIMDDP present. Explicit vdotq_s32 produced SDOT v0.4s, v1.16b, v2.16b followed by ADDV reduction; exact signed integer parity passed all 256 deterministic 16-element fixtures. Raw evidence: mathforge-dotprod.5ysSAw7I. This establishes instruction feasibility, not throughput or FMV specialization performance. Integer dot product is an isolated research workload, not an existing public DSP API.
